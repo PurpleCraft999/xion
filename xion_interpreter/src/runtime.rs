@@ -293,12 +293,14 @@ impl Runtime {
             NewLine => Ok(None),
             FunctionHeader(_) => Ok(None),
             //these are early eval
-            ClassDeclare { .. } | FnDeclare { .. } | Import(_) | Node::CreateGroup { .. } => {
-                Ok(None)
-            }
+            ClassDeclare { .. }
+            | FnDeclare { .. }
+            | Import(_)
+            | Node::CreateGroup { .. }
+            | ExtendGroup { .. } => Ok(None),
         }
     }
-    fn early_eval(&mut self, node: Node) -> RuntimeReturn {
+    fn early_eval(&mut self, node: Node) -> Result<(), RuntimeError> {
         match node {
             ClassDeclare {
                 name: class_name,
@@ -327,14 +329,14 @@ impl Runtime {
                     .make_class(runtime_class, static_fields)?;
 
                 // self.get_current_scope_mut().add_constructor(name)?;
-                Ok(None)
+                Ok(())
             }
             FnDeclare { header, body } => {
                 // let parameters = params.into_iter().map_while(|(n,ty)|Some((n,self.parse_type(ty.ty.as_deref()).ok()?)))
                 let header = self.convert_from_ast_header_to_runtime_header(header)?;
                 self.get_current_scope_mut()
                     .add_func(NonNativeFunction::new(header, body))?;
-                Ok(None)
+                Ok(())
             }
             Node::CreateGroup { name, body } => {
                 let mut function_names = HashSet::new();
@@ -371,16 +373,22 @@ impl Runtime {
                     types,
                 }))?;
 
-                Ok(None)
+                Ok(())
+            }
+            ExtendGroup { .. } => {
+                // self.get_current_scope().g
+                println!("extend group");
+
+                Ok(())
             }
             Import(name) => self
                 .get_current_scope_mut()
                 .add_module(&name)
-                .map(|_| None)
                 .map_err(|e| Other(format!("import error: {e}"))),
-            _ => Ok(None),
+            _ => Ok(()),
         }
     }
+
     fn convert_from_ast_header_to_runtime_header(
         &self,
         header: crate::ast::FunctionHeader,
@@ -451,7 +459,7 @@ impl Runtime {
     }
     ///makes a child scope
     fn child_scope(&self) -> Scope {
-        Scope::with_parent(self.get_current_scope().clone())
+        self.get_current_scope().child()
     }
     fn child_scoped_no_var(&self) -> Scope {
         let scope = {
@@ -962,6 +970,9 @@ impl Scope {
             static_variables: HashMap::new(),
             groups: HashMap::new(),
         }
+    }
+    pub fn child(&self) -> Self {
+        Self::with_parent(self.clone())
     }
     pub fn is_global_name(&self, name: &str) -> bool {
         self.classes.contains_key(name)

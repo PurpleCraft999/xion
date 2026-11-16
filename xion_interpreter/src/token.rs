@@ -176,6 +176,7 @@ pub enum Token {
     ///@
     At,
     Group,
+    Extend,
 }
 
 impl Token {
@@ -192,6 +193,7 @@ impl Token {
             "static" => Static,
             "null" => Null,
             "group" => Group,
+            "extend" => Extend,
             number if let Ok(num) = number.parse::<i64>() => NumberLiteral(num),
             name if is_name(name) => Name(name.to_string()),
 
@@ -251,7 +253,7 @@ impl Token {
             Let => 3,
             BoolLiteral(true) | Null => 4,
             BoolLiteral(false) | Class | Group => 5,
-            Static | Return | Import => 6,
+            Static | Return | Import | Extend => 6,
             //len checked already for all three of these
             //also who is writting names this long
             Name(name) => name.len() as u32,

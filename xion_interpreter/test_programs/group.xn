@@ -1,6 +1,6 @@
 class Foo{fn foo_bar()->int{return 3;}fn hi()->String{return "true";}}
 class Bar{fn foo_bar()->int{return 1;}fn hi()->String{return "hi";}}
-
+class Foo2{fn foo_bar()->int{return 2;}fn hi()->String{return "hello";}}
 group FooBar{
     Foo;
     Bar;
@@ -14,4 +14,13 @@ fn print_foobar(i:FooBar)->void{
     print(i.foo_bar());
 }
 
+
+
+extend group FooBar{
+    Foo2;
+
+
+}
+
 print_foobar(Foo());
+print_foobar(Foo2());

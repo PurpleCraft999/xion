@@ -164,7 +164,8 @@ impl AstBuilder {
             }
             LeftBrace | RightBrace | RightParen | SemiColon | Comma | Colon | WhiteSpace
             | Equals | EOF | Class | Plus | Asterisk | RightBracket | Division | Dot | IsEqual
-            | NotEqual | Static | QuestionMark | ExclamationMark | ThinArrow | At | Group => {
+            | NotEqual | Static | QuestionMark | ExclamationMark | ThinArrow | At | Group
+            | Extend => {
                 error!("unexpected token while parsing expresion: {:?}", token);
                 Err(AstError::unexpeced_token(
                     "Number,name,string,bool,return,import,if,let,fn,-,[,(,",
@@ -241,6 +242,15 @@ impl AstBuilder {
     {
         let next = self.next()?;
         self.parse_expr(next, end)
+    }
+
+    fn parse_extend_group(&mut self) -> Result<Node, AstError> {
+        self.consume_if(|t| t == &Group);
+        let group_name = self.next_if_name()?;
+        Ok(Node::ExtendGroup {
+            name: group_name,
+            body: self.parse_scope()?,
+        })
     }
 
     fn parse_args(&mut self) -> Result<Vec<Node>, AstError> {
@@ -408,6 +418,19 @@ impl AstBuilder {
         }
     }
 
+    fn parse_extend(&mut self) -> Result<Node, AstError> {
+        self.next()?;
+        match self.peek() {
+            Some(Group) => self.parse_extend_group(),
+            _ => Err(AstError::unexpeced_token(
+                "group",
+                self.next()?,
+                self.line,
+                self.current_char,
+            )),
+        }
+    }
+
     pub fn build(mut self) -> Result<Ast, AstError> {
         while let Some(token) = self.peek() {
             let node = match token {
@@ -417,6 +440,7 @@ impl AstBuilder {
 
                 Fn => self.parse_function(),
                 Group => self.parse_group(),
+                Extend => self.parse_extend(),
                 EOF => break,
                 If => self.parse_if_statement(),
 
@@ -569,6 +593,10 @@ pub enum Node {
     NewLine,
     FunctionHeader(FunctionHeader),
     CreateGroup {
+        name: String,
+        body: Vec<Node>,
+    },
+    ExtendGroup {
         name: String,
         body: Vec<Node>,
     },

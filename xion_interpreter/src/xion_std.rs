@@ -159,6 +159,7 @@ mod stdlib {
 
             )+
         };
+        // (runtime )=>{}
     }
 
     fn build_default_libs() -> HashMap<String, crate::runtime::Scope> {

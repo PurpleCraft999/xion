@@ -1,7 +1,7 @@
 use std::{fs, path::PathBuf};
 
 use log::{debug, error};
-use xion_interpreter::{functions::FunctionReturn, runtime::Runtime};
+use xion_interpreter::{runtime::Runtime};
 
 fn main() {
     log::set_max_level(log::LevelFilter::Info);
@@ -36,21 +36,15 @@ fn main() {
     };
     debug!("running main");
 
-    let mut runtime = match Runtime::main(nodes.nodes) {
-        Ok(r) => r,
-        Err(e) => {
-            error!(target:"main", "{e}");
-            return;
-        }
-    };
+    let mut runtime = Runtime::main();
 
     debug!("{runtime:?}");
-
-    match runtime.run() {
-        Ok(FunctionReturn::Value(v)) => println!("program finished with an output of {v}"),
-        Ok(FunctionReturn::None) => println!("program finished with no output"),
-        Err(e) => {
-            log::error!(target:"main", "{e}");
-        }
-    }
+    runtime.run(&nodes.nodes).unwrap();
+    // match runtime.run(nodes) {
+    //     Ok(FunctionReturn::Value(v)) => println!("program finished with an output of {v}"),
+    //     Ok(FunctionReturn::None) => println!("program finished with no output"),
+    //     Err(e) => {
+    //         log::error!(target:"main", "{e}");
+    //     }
+    // }
 }

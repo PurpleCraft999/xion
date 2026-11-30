@@ -1,5 +1,5 @@
 use crate::ast::VariableAttributes;
-use crate::runtime::{ParentScope, Runtime};
+use crate::runtime::{Runtime, ScopeKind, ScopeManager};
 use crate::{
     Value,
     functions::{Function, FunctionHeader},
@@ -46,51 +46,53 @@ impl RuntimeClass {
     pub fn instantiate(
         self: &Arc<Self>,
         arguments: Vec<crate::ast::Node>,
-        scope: Scope,
+        runtime:&mut Runtime
     ) -> Result<RuntimeClassInstance, RuntimeError> {
         let mut instance = RuntimeClassInstance {
             class: Arc::clone(self),
             fields: self.fields.clone(),
         };
         log::debug!("instantiating class {self:?}");
-        let mut runtime =
-            instantiate_inner(scope, &self.class_path, arguments, self.fields.clone());
-        runtime.run()?;
+        let nodes =
+            instantiate_inner(runtime.get_scope_manager_mut(), &self.class_path, arguments, self.fields.clone());
+        // runtime.run()?;
+            runtime.run(&nodes)?;
         instance.set_fields(runtime.get_current_scope().variables.clone());
         Ok(instance)
     }
 }
 
 pub fn instantiate_inner(
-    mut scope: Scope,
-    path: &ClassPath,
+    scope_manager:&mut ScopeManager,
+    _path: &ClassPath,
     mut arguments: Vec<crate::ast::Node>,
-    fields: HashMap<String, Variable>,
-) -> Runtime {
+    _fields: HashMap<String, Variable>,
+) -> Vec<crate::ast::Node> {
     //allows for Class(a:a);
     const INJECTED_VAR_NAME: &str = "$from_constructor";
 
     // let mut instance = class.instantiate();
 
     //adds INJECTED_VAR_NAME is the end of any variables so no name collision happens
-    scope.parent_scope = if let ParentScope::Normal(n) = scope
-        .parent_scope
-        .as_ref()
-        .expect("we declared a child scope")
-    {
-        Some(ParentScope::Normal(Box::new(Scope {
-            variables: n
-                .variables
-                .clone()
-                .into_iter()
-                .map(|(k, v)| (k + INJECTED_VAR_NAME, v))
-                .collect(),
-            ..Scope::new(path.name().to_string() + "Constructor")
-        })))
-    } else {
-        log::error!("child scope does not have parent");
-        None
-    };
+    //TODO REFIGURE THIS OUT
+    // scope.parent_scope = if let ParentScope::Normal(n) = scope
+    //     .parent_scope
+    //     .as_ref()
+    //     .expect("we declared a child scope")
+    // {
+    //     Some(ParentScope::Normal(Box::new(Scope {
+    //         variables: n
+    //             .variables
+    //             .clone()
+    //             .into_iter()
+    //             .map(|(k, v)| (k + INJECTED_VAR_NAME, v))
+    //             .collect(),
+    //         ..Scope::new(path.name().to_string() + "Constructor")
+    //     })))
+    // } else {
+    //     log::error!("child scope does not have parent");
+    //     None
+    // };
     for argument in &mut arguments {
         if let crate::ast::Node::VarReasign { new_value, .. } = argument
             && let crate::ast::Node::VarRef(name) = &mut **new_value
@@ -98,10 +100,13 @@ pub fn instantiate_inner(
             *name += INJECTED_VAR_NAME
         }
     }
-    scope.variables.extend(fields);
+    // scope.variables.extend(fields);
+
+    scope_manager.push_scope(ScopeKind::Function);
+
 
     // should run any VarAssigns for the class
-    crate::runtime::Runtime::with_scope_and_nodes(arguments, scope)
+    arguments
 }
 
 impl PartialEq for RuntimeClass {
@@ -144,28 +149,28 @@ pub struct RuntimeClassInstance {
     fields: HashMap<String, Variable>,
 }
 impl RuntimeClassInstance {
-    pub fn call_method(&mut self, name: &str, args: Vec<Value>, scope: Scope) -> RuntimeReturn {
+    pub fn call_method(&mut self, name: &str, args: Vec<Value>, runtime: &mut Runtime) -> RuntimeReturn {
         let Some(method) = self.class.methods.get(name) else {
             return Err(RuntimeError::DoesNotExist(name.to_owned()));
         };
-        let mut scope = Scope::with_parent(scope);
-        scope.variables = std::mem::take(&mut self.fields);
-        let scope = Arc::new(Mutex::new(scope));
+        // let mut scope = Scope::with_parent(scope);
+        // scope.variables = std::mem::take(&mut self.fields);
+        // let scope = Arc::new(Mutex::new(scope));
 
-        let scope = Scope::with_mutable_parent(scope);
-        let result = method.call(args, scope.clone());
-        match scope.parent_scope {
-            Some(p) => match p {
-                ParentScope::Mut(m) => {
-                    self.fields = {
-                        let loc = m.lock().expect("we are already panicing");
-                        loc.variables.clone()
-                    }
-                }
-                ParentScope::Normal(_) => panic!("parent was set to mut"),
-            },
-            None => panic!("we set a parent"),
-        };
+        // let scope = Scope::with_mutable_parent(scope);
+        let result = method.call(args, runtime);
+        // match scope.parent_scope {
+        //     Some(p) => match p {
+        //         ParentScope::Mut(m) => {
+        //             self.fields = {
+        //                 let loc = m.lock().expect("we are already panicing");
+        //                 loc.variables.clone()
+        //             }
+        //         }
+        //         ParentScope::Normal(_) => panic!("parent was set to mut"),
+        //     },
+        //     None => panic!("we set a parent"),
+        // };
         result
     }
     pub fn get_field(&self, name: &str) -> Option<&Variable> {
@@ -263,14 +268,14 @@ impl Class {
     pub fn instantiate(
         &self,
         args: Vec<crate::ast::Node>,
-        scope: Scope,
+        scope:&mut Runtime  ,
     ) -> Result<ClassInstance, RuntimeError> {
         match self {
             Self::Runtime(r) => r
                 .instantiate(args, scope)
                 .map(|r| ClassInstance::Runtime(Arc::new(Mutex::new(r)))),
             Self::Native(n) => n
-                .instantiate(n.clone(), args, scope)
+                .instantiate(n.clone(), args, scope.get_current_scope().clone())
                 .map(ClassInstance::Native),
         }
     }
@@ -285,13 +290,13 @@ impl ClassInstance {
         &self,
         method_name: &str,
         args: Vec<Value>,
-        scope: Scope,
+        runtime: &mut Runtime,
     ) -> RuntimeReturn {
         match self {
             Self::Runtime(r) => r
                 .lock()
                 .expect("panicking")
-                .call_method(method_name, args, scope),
+                .call_method(method_name, args, runtime),
             Self::Native(n) => n.lock().expect("panicking").call_method(method_name, args),
         }
     }

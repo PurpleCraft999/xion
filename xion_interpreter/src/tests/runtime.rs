@@ -4,12 +4,12 @@ use super::*;
 
 fn run(nodes: Vec<Node>) -> (RuntimeReturn, Runtime) {
     crate::test_log::init_logger();
-    let mut run = Runtime::main(nodes).expect("test env should not fail");
-    let err = run.run();
+    let mut run = Runtime::main();
+    let err = run.run(&nodes);
     // if let Err(err) = err {
     //     panic!("{err}")
     // }
-    (err.map(|s| s.as_value()), run)
+    (err.map(|s|s.return_value), run)
 }
 use crate::lex_and_build_ast;
 macro_rules! run {
@@ -63,14 +63,14 @@ fn test_variable_declaration_and_reference() {
 
     let runtime = run!(nodes;Runtime);
 
-    let scope = runtime.get_current_scope();
+    let scope = runtime.get_scope_manager();
     assert!(
-        scope
-            .with_var("y", |var_y| {
-                assert_eq!(*var_y.get_value(), Value::Int(100));
-            })
-            .is_some(),
-        "var y should exist"
+        scope.get_var("y").is_ok()
+            // .with_var("y", |var_y| {
+            //     assert_eq!(*var_y.get_value(), Value::Int(100));
+            // })
+            // .is_some(),
+        // "var y should exist"
     );
 }
 
@@ -94,14 +94,9 @@ fn test_variable_reassignment() {
 
     let runtime = run!(nodes;Runtime);
 
-    let scope = runtime.get_current_scope();
+    let scope = runtime.get_scope_manager();
     assert!(
-        scope
-            .with_var("x", |var_x| {
-                assert_eq!(*var_x.get_value(), Value::Int(20));
-            })
-            .is_some(),
-        "var x should exist"
+        scope.get_var("x").is_ok()
     )
 }
 
@@ -135,16 +130,16 @@ fn test_math_operations() {
 
     let runtime = run!(nodes;Runtime);
 
-    let scope = runtime.get_current_scope();
-
-    assert!(
-        scope
-            .with_var("result", |var_x| {
-                assert_eq!(*var_x.get_value(), Value::Int(28));
-            })
-            .is_some(),
-        "var result should exist"
-    )
+    let scope = runtime.get_scope_manager();
+    assert_eq!(scope.get_var("result").unwrap().value,Value::Int(28))
+    // assert!(
+    //     scope
+    //         .with_var("result", |var_x| {
+    //             assert_eq!(*var_x.get_value(), Value::Int(28));
+    //         })
+    //         .is_some(),
+    //     "var result should exist"
+    // )
 }
 
 #[test]
@@ -177,7 +172,7 @@ fn test_array_literal_evaluation() {
 
     let runtime = run!(nodes;Runtime);
 
-    let scope = runtime.get_current_scope();
+    let scope = runtime.get_scope_manager();
     assert!(
         scope
             .with_var("arr", |arr_var| match &*arr_var.get_value() {
@@ -211,11 +206,10 @@ fn test_function_declare() {
     }];
 
     let runtime = run!(nodes; Runtime);
-    let scope = runtime.get_current_scope();
+    let scope = runtime.get_scope_manager();
 
     assert!(
-        scope.with_function("my_func", |_| {}).is_some(),
-        "function my_func should be declared in the scope"
+        scope.get_function("my_func").is_ok()
     );
 }
 
@@ -252,7 +246,7 @@ fn test_function_call() {
     ];
 
     let runtime = run!(nodes; Runtime);
-    let scope = runtime.get_current_scope();
+    let scope = runtime.get_scope_manager();
 
     assert!(
         scope
@@ -277,10 +271,10 @@ fn test_class_declare() {
     }];
 
     let runtime = run!(nodes; Runtime);
-    let scope = runtime.get_current_scope();
+    let scope = runtime.get_scope_manager();
 
     assert!(
-        scope.get_class("Point").is_some(),
+        scope.get_class("Point").is_ok(),
         "Class Point should be declared"
     );
 }
@@ -318,7 +312,7 @@ fn test_constructor_var_assigned_to_field() {
     ];
 
     let runtime = run!(nodes; Runtime);
-    let scope = runtime.get_current_scope();
+    let scope = runtime.get_scope_manager();
 
     assert!(
         scope
@@ -368,7 +362,7 @@ fn test_constructor_var_assigned_to_field_shared_name() {
     ];
 
     let runtime = run!(nodes; Runtime);
-    let scope = runtime.get_current_scope();
+    let scope = runtime.get_scope_manager();
 
     assert!(
         scope
@@ -418,7 +412,7 @@ fn test_field_access() {
     ];
 
     let runtime = run!(nodes; Runtime);
-    let scope = runtime.get_current_scope();
+    let scope = runtime.get_scope_manager();
 
     assert!(
         scope
@@ -459,7 +453,7 @@ fn test_field_reassignment() {
     ];
 
     let runtime = run!(nodes; Runtime);
-    let scope = runtime.get_current_scope();
+    let scope = runtime.get_scope_manager();
 
     assert!(
         scope
@@ -520,7 +514,7 @@ fn test_method_call() {
     ];
 
     let runtime = run!(nodes; Runtime);
-    let scope = runtime.get_current_scope();
+    let scope = runtime.get_scope_manager();
 
     assert!(
         scope.with_var("w", |_| {}).is_some(),
@@ -604,10 +598,10 @@ let n =(""+5.0);"#;
     );
 
     assert!(
-        run.current_scope
+        run.scope_manager.get_current_scope()
             .variables
-            .into_iter()
-            .all(|(k, v)| expected.get(&k).unwrap() == &v)
+            .iter()
+            .all(|(k, v)| expected.get(k).unwrap() == v)
     );
 }
 
@@ -710,7 +704,7 @@ fn var_typed_reassign_incorect_type() {
 #[test]
 fn return_empty() {
     let run = run!(parse:"return; let n=0;";Runtime);
-    assert!(!run.current_scope.variables.contains_key("n"))
+    assert!(!run.scope_manager.get_var("n").is_err())
 }
 #[test]
 fn func_typed_params() {

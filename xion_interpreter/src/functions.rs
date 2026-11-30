@@ -1,7 +1,5 @@
 use crate::{
-    Value,
-    ast::{Node, VariableAttributes},
-    runtime::{Runtime, RuntimeError, RuntimeType, Scope, Variable},
+    Value, ast::{Node, VariableAttributes}, runtime::{Runtime, RuntimeError, RuntimeType, Variable},
 };
 
 #[derive(Debug, Clone)]
@@ -10,11 +8,12 @@ pub enum Function {
     Native(std::sync::Arc<dyn NativeFunction>),
 }
 impl Function {
-    pub fn call(&self, args: Vec<Value>, scope: Scope) -> crate::runtime::RuntimeReturn {
+    pub fn call(&self, args: Vec<Value>, scope: &mut Runtime) -> crate::runtime::RuntimeReturn {
         match self {
             Self::NonNative(f) => f.call(args, scope),
             Self::Native(f) => f.call(args),
         }
+        
     }
     pub fn has_header(&self, header: &FunctionHeader) -> bool {
         //toDo
@@ -53,7 +52,7 @@ impl NonNativeFunction {
         &self.header.name
     }
 
-    fn call(&self, args: Vec<Value>, scope: Scope) -> crate::runtime::RuntimeReturn {
+    fn call(&self, args: Vec<Value>, runtime: &mut Runtime) -> crate::runtime::RuntimeReturn {
         if args.len() > self.header.parameters.len() {
             return Err(RuntimeError::FnCallArgLengthMixMatch {
                 function_name: self.name().to_string(),
@@ -62,7 +61,8 @@ impl NonNativeFunction {
             });
         }
 
-        let mut runtime = Runtime::with_scope_and_nodes(self.body.clone(), scope);
+        // let mut runtime = Runtime::with_scope_and_nodes(self.body.clone(), scope);
+        let _scope =    runtime.run(&self.body)?;
         for (i, (name, ty)) in self.header.parameters.iter().enumerate() {
             let name = name.to_owned();
             let nullable = ty.nullable;
@@ -96,9 +96,9 @@ impl NonNativeFunction {
                 .expect("this is safe because these are the first vars made");
         }
         let log_target = &("function call: ".to_string() + &self.header.name);
-        let ret_value = runtime.run().map(|v| v.as_value())?;
-
-        match (&self.header.ret_type, &ret_value) {
+        // let ret_value = runtime.run(&[]).map(|v| v.as_value())?;
+        //toDO fix
+        match (&self.header.ret_type, None) {
             (None, None) => Ok(None),
             (None, Some(_)) => {
                 log::error!(target:log_target,"expected no return value but found one");
@@ -106,7 +106,8 @@ impl NonNativeFunction {
                     "expected no return value but one was found".into(),
                 ))
             }
-            (Some(ret_type), Some(ret)) if ret_type.can_accept(ret) => Ok(ret_value),
+            //todo fix
+            (Some(ret_type), Some(ret)) if ret_type.can_accept(ret) => Ok(None),
             (Some(ret_type), Some(ret)) => {
                 log::error!(target:log_target,"return type does not match delcared type");
                 Err(RuntimeError::VariableTypeError {

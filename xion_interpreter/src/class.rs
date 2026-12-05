@@ -1,5 +1,7 @@
+use log::error;
+
 use crate::ast::VariableAttributes;
-use crate::runtime::{Runtime, ScopeKind, ScopeManager};
+use crate::runtime::Runtime;
 use crate::{
     Value,
     functions::{Function, FunctionHeader},
@@ -42,71 +44,98 @@ impl RuntimeClass {
     pub fn name(&self) -> &str {
         self.class_path.name()
     }
-
-    pub fn instantiate(
-        self: &Arc<Self>,
-        arguments: Vec<crate::ast::Node>,
-        runtime:&mut Runtime
-    ) -> Result<RuntimeClassInstance, RuntimeError> {
-        let mut instance = RuntimeClassInstance {
-            class: Arc::clone(self),
-            fields: self.fields.clone(),
+    pub fn id(&self) -> ClassId {
+        ClassId(self.name().to_string())
+    }
+    pub fn get_static_field(&self, field_name: &str) -> Option<&Variable> {
+        self.static_fields.get(field_name)
+    }
+    pub fn has_method(&self, header: &FunctionHeader) -> bool {
+        let Some(meth) = self.methods.get(&header.name) else {
+            return false;
         };
-        log::debug!("instantiating class {self:?}");
-        let nodes =
-            instantiate_inner(runtime.get_scope_manager_mut(), &self.class_path, arguments, self.fields.clone());
-        // runtime.run()?;
-            runtime.run(&nodes)?;
-        instance.set_fields(runtime.get_current_scope().variables.clone());
-        Ok(instance)
+        meth.has_header(header)
+    }
+
+    // pub fn instantiate(
+    //     &self,
+    //     arguments: Vec<crate::ast::Node>,
+    //     runtime:&mut Runtime
+    // ) -> Result<RuntimeClassInstance, RuntimeError> {
+    //     let mut instance = RuntimeClassInstance {
+    //         class:ClassId(self.name().to_string()),
+    //         fields: self.fields.clone(),
+    //     };
+    //     log::debug!("instantiating class {self:?}");
+    //     let nodes =
+    //         constructer(runtime.get_scope_manager_mut(), &self.class_path, arguments, self.fields.clone());
+    //     // runtime.run()?;
+    //         runtime.run(&nodes)?;
+    //     instance.set_fields(runtime.get_current_scope().variables.clone());
+    //     Ok(instance)
+    // }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClassId(#[cfg(test)] pub String, #[cfg(not(test))] String);
+
+impl std::fmt::Display for ClassId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
     }
 }
 
-pub fn instantiate_inner(
-    scope_manager:&mut ScopeManager,
-    _path: &ClassPath,
-    mut arguments: Vec<crate::ast::Node>,
-    _fields: HashMap<String, Variable>,
-) -> Vec<crate::ast::Node> {
-    //allows for Class(a:a);
-    const INJECTED_VAR_NAME: &str = "$from_constructor";
+pub fn instantiate(
+    class_id: &ClassId,
+    arguments: Vec<crate::ast::Node>,
+    runtime: &mut Runtime,
+) -> Result<RuntimeClassInstance, RuntimeError> {
+    let class = runtime
+        .get_scope_manager()
+        .get_class_with_name(&class_id.0)?;
+    let mut instance = RuntimeClassInstance {
+        class: class.id(),
+        fields: class.fields.clone(),
+    };
 
-    // let mut instance = class.instantiate();
+    log::debug!("instantiating class {class:?}");
+    constructer(runtime, arguments, &mut instance)?;
 
-    //adds INJECTED_VAR_NAME is the end of any variables so no name collision happens
-    //TODO REFIGURE THIS OUT
-    // scope.parent_scope = if let ParentScope::Normal(n) = scope
-    //     .parent_scope
-    //     .as_ref()
-    //     .expect("we declared a child scope")
-    // {
-    //     Some(ParentScope::Normal(Box::new(Scope {
-    //         variables: n
-    //             .variables
-    //             .clone()
-    //             .into_iter()
-    //             .map(|(k, v)| (k + INJECTED_VAR_NAME, v))
-    //             .collect(),
-    //         ..Scope::new(path.name().to_string() + "Constructor")
-    //     })))
-    // } else {
-    //     log::error!("child scope does not have parent");
-    //     None
-    // };
-    for argument in &mut arguments {
-        if let crate::ast::Node::VarReasign { new_value, .. } = argument
-            && let crate::ast::Node::VarRef(name) = &mut **new_value
-        {
-            *name += INJECTED_VAR_NAME
+    log::debug!("instantiated class {instance:?}");
+
+    Ok(instance)
+}
+
+pub fn constructer(
+    runtime: &mut Runtime,
+    // _path: &ClassPath,
+    arguments: Vec<crate::ast::Node>,
+    instance: &mut RuntimeClassInstance,
+) -> Result<(), RuntimeError> {
+    runtime
+        .get_scope_manager_mut()
+        .push_scope(crate::runtime::ScopeKind::Block);
+    let mut evaluated_args: Vec<(String, Value)> = Vec::with_capacity(arguments.len());
+
+    for arg in arguments {
+        match arg {
+            crate::ast::Node::VarReasign { name, new_value } => {
+                let val = runtime
+                    .eval(*new_value)?
+                    .ok_or(RuntimeError::RequireValue)?;
+                evaluated_args.push((name, val));
+            }
+            _ => {
+                error!(target:&format!("{}Constructer",instance.class()),"invalid node in argument list")
+            }
         }
     }
-    // scope.variables.extend(fields);
+    for (field_name, val) in evaluated_args {
+        instance.get_field_mut(&field_name)?.reassign_value(val)?;
+    }
+    runtime.get_scope_manager_mut().pop_scope();
 
-    scope_manager.push_scope(ScopeKind::Function);
-
-
-    // should run any VarAssigns for the class
-    arguments
+    Ok(())
 }
 
 impl PartialEq for RuntimeClass {
@@ -145,12 +174,23 @@ impl Display for ClassDefinitionError {
 
 #[derive(Debug, Clone)]
 pub struct RuntimeClassInstance {
-    class: Arc<RuntimeClass>,
+    class: ClassId,
     fields: HashMap<String, Variable>,
 }
 impl RuntimeClassInstance {
-    pub fn call_method(&mut self, name: &str, args: Vec<Value>, runtime: &mut Runtime) -> RuntimeReturn {
-        let Some(method) = self.class.methods.get(name) else {
+    pub fn invoke_method(
+        &mut self,
+        name: &str,
+        args: Vec<Value>,
+        runtime: &mut Runtime,
+    ) -> RuntimeReturn {
+        let Some(method) = runtime
+            .get_scope_manager_mut()
+            .get_class_with_name(&self.class.0)?
+            .methods
+            .get(name)
+            .cloned()
+        else {
             return Err(RuntimeError::DoesNotExist(name.to_owned()));
         };
         // let mut scope = Scope::with_parent(scope);
@@ -176,6 +216,9 @@ impl RuntimeClassInstance {
     pub fn get_field(&self, name: &str) -> Option<&Variable> {
         self.fields.get(name)
     }
+    pub fn name(&self) -> &str {
+        &self.class.0
+    }
 
     pub fn get_field_mut(&mut self, name: &str) -> Result<&mut Variable, RuntimeError> {
         self.fields
@@ -188,8 +231,8 @@ impl RuntimeClassInstance {
     pub fn set_fields(&mut self, new: HashMap<String, Variable>) {
         self.fields = new;
     }
-    pub fn class(&self) -> Arc<RuntimeClass> {
-        Arc::clone(&self.class)
+    pub fn class(&self) -> &ClassId {
+        &self.class
     }
 }
 
@@ -210,7 +253,7 @@ impl std::fmt::Display for RuntimeClassInstance {
         }
         fields.pop();
 
-        write!(f, "{}Instance {{ fields:[{fields}] }}", self.class.name())
+        write!(f, "{}Instance {{ fields:[{fields}] }}", self.class.0)
     }
 }
 
@@ -224,6 +267,7 @@ pub struct ClassPath {
     path: String,
     name: String,
 }
+
 impl ClassPath {
     pub fn new(module_name: String, class_name: String) -> Self {
         Self {
@@ -235,124 +279,132 @@ impl ClassPath {
     pub fn name(&self) -> &str {
         &self.name
     }
-}
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum Class {
-    Runtime(Arc<RuntimeClass>),
-    Native(Arc<dyn NativeClass>),
 }
-impl Class {
-    pub fn name(&self) -> &str {
-        match self {
-            Self::Native(n) => n.name(),
-            Self::Runtime(r) => r.name(),
-        }
-    }
-    pub fn get_static_field(&self, name: &str) -> Option<Variable> {
-        match self {
-            Self::Native(n) => n.get_static_field(name),
-            Self::Runtime(r) => r.static_fields.get(name).cloned(),
-        }
-    }
-
-    pub fn has_method(&self, header: &FunctionHeader) -> bool {
-        match self {
-            //TODO
-            Self::Native(_) => panic!("has_method not impl for native class"),
-
-            Self::Runtime(r) => r.methods.iter().any(|(_, f)| f.has_header(header)),
-        }
-    }
-
-    pub fn instantiate(
-        &self,
-        args: Vec<crate::ast::Node>,
-        scope:&mut Runtime  ,
-    ) -> Result<ClassInstance, RuntimeError> {
-        match self {
-            Self::Runtime(r) => r
-                .instantiate(args, scope)
-                .map(|r| ClassInstance::Runtime(Arc::new(Mutex::new(r)))),
-            Self::Native(n) => n
-                .instantiate(n.clone(), args, scope.get_current_scope().clone())
-                .map(ClassInstance::Native),
-        }
-    }
-}
-#[derive(Debug, Clone)]
-pub enum ClassInstance {
-    Runtime(Arc<Mutex<RuntimeClassInstance>>),
-    Native(Arc<Mutex<dyn NativeClassInstance>>),
-}
-impl ClassInstance {
-    pub fn invoke_method(
-        &self,
-        method_name: &str,
-        args: Vec<Value>,
-        runtime: &mut Runtime,
-    ) -> RuntimeReturn {
-        match self {
-            Self::Runtime(r) => r
-                .lock()
-                .expect("panicking")
-                .call_method(method_name, args, runtime),
-            Self::Native(n) => n.lock().expect("panicking").call_method(method_name, args),
-        }
-    }
-    pub fn get_field(&self, field_name: &str) -> Option<Variable> {
-        match self {
-            Self::Runtime(r) => r.lock().expect("panicking").get_field(field_name).cloned(),
-            Self::Native(n) => n.lock().expect("panicking").get_field(field_name),
-        }
-    }
-    pub fn get_field_mut(
-        &self,
-        field_name: &str,
-        f: impl FnOnce(&mut Variable) -> Result<(), RuntimeError> + 'static,
-    ) -> Result<(), RuntimeError> {
-        match self {
-            Self::Runtime(r) => r
-                .lock()
-                .expect("panicking")
-                .get_field_mut(field_name)
-                .and_then(f),
-            Self::Native(n) => n
-                .lock()
-                .expect("panicking")
-                .get_field_mut(field_name, Box::new(f)),
-        }
-    }
-    pub fn class(&self) -> Class {
-        match self {
-            Self::Runtime(r) => Class::Runtime(r.lock().expect("panicking").class()),
-            Self::Native(n) => Class::Native(n.lock().expect("panicking").class()),
-        }
-    }
-}
-impl PartialEq for ClassInstance {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Runtime(left), Self::Runtime(right)) => {
-                *left.lock().expect("pancking") == *right.lock().expect("panicking")
-            }
-            (Self::Native(left), Self::Native(right)) => {
-                *left.lock().expect("pancking") == *right.lock().expect("panicking")
-            }
-            //they couldnt possibly be equal
-            (Self::Native(_), Self::Runtime(_)) => false,
-            (Self::Runtime(_), Self::Native(_)) => false,
-        }
-    }
-}
-impl Display for ClassInstance {
+impl std::fmt::Display for ClassPath{
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Native(n) => write!(f, "{:?}", n.lock().expect("panicking")),
-            Self::Runtime(r) => write!(f, "{}", r.lock().expect("panicking")),
-        }
+        write!(f,"{}",self.path.clone() + &self.name)
     }
 }
+
+// #[derive(Debug, Clone, PartialEq)]
+// pub enum Class {
+//     Runtime(Arc<RuntimeClass>),
+//     Native(Arc<dyn NativeClass>),
+// }
+// impl Class {
+//     pub fn name(&self) -> &str {
+//         match self {
+//             Self::Native(n) => n.name(),
+//             Self::Runtime(r) => r.name(),
+//         }
+//     }
+//     pub fn get_static_field(&self, name: &str) -> Option<Variable> {
+//         match self {
+//             Self::Native(n) => n.get_static_field(name),
+//             Self::Runtime(r) => r.static_fields.get(name).cloned(),
+//         }
+//     }
+
+//     pub fn has_method(&self, header: &FunctionHeader) -> bool {
+//         match self {
+//             //TODO
+//             Self::Native(_) => panic!("has_method not impl for native class"),
+
+//             Self::Runtime(r) => r.methods.iter().any(|(_, f)| f.has_header(header)),
+//         }
+//     }
+
+//     pub fn instantiate(
+//         &self,
+//         args: Vec<crate::ast::Node>,
+//         scope: &mut Runtime,
+//     ) -> Result<ClassInstance, RuntimeError> {
+//         match self {
+//             Self::Runtime(r) => r
+//                 .instantiate(args, scope)
+//                 .map(|r| ClassInstance::Runtime(Arc::new(Mutex::new(r)))),
+//             Self::Native(n) => n
+//                 .instantiate(n.clone(), args, scope.get_current_scope().clone())
+//                 .map(ClassInstance::Native),
+//         }
+//     }
+// }
+// #[derive(Debug, Clone)]
+// pub enum ClassInstance {
+//     Runtime(Arc<Mutex<RuntimeClassInstance>>),
+//     Native(Arc<Mutex<dyn NativeClassInstance>>),
+// }
+// impl ClassInstance {
+//     pub fn invoke_method(
+//         &self,
+//         method_name: &str,
+//         args: Vec<Value>,
+//         runtime: &mut Runtime,
+//     ) -> RuntimeReturn {
+//         match self {
+//             Self::Runtime(r) => {
+//                 r.lock()
+//                     .expect("panicking")
+//                     .call_method(method_name, args, runtime)
+//             }
+//             Self::Native(n) => n.lock().expect("panicking").call_method(method_name, args),
+//         }
+//     }
+//     pub fn get_field(&self, field_name: &str) -> Option<Variable> {
+//         match self {
+//             Self::Runtime(r) => r.lock().expect("panicking").get_field(field_name).cloned(),
+//             Self::Native(n) => n.lock().expect("panicking").get_field(field_name),
+//         }
+//     }
+//     pub fn get_field_mut(
+//         &self,
+//         field_name: &str,
+//         f: impl FnOnce(&mut Variable) -> Result<(), RuntimeError> + 'static,
+//     ) -> Result<(), RuntimeError> {
+//         match self {
+//             Self::Runtime(r) => r
+//                 .lock()
+//                 .expect("panicking")
+//                 .get_field_mut(field_name)
+//                 .and_then(f),
+//             Self::Native(n) => n
+//                 .lock()
+//                 .expect("panicking")
+//                 .get_field_mut(field_name, Box::new(f)),
+//         }
+//     }
+//     pub fn class(&self)->&ClassId
+//     // pub fn class(&self) -> Class {
+//     //     match self {
+//     //         Self::Runtime(r) => Class::Runtime(r.lock().expect("panicking").class()),
+//     //         Self::Native(n) => Class::Native(n.lock().expect("panicking").class()),
+//     //     }
+//     // }
+// }
+// impl PartialEq for ClassInstance {
+//     fn eq(&self, other: &Self) -> bool {
+//         match (self, other) {
+//             (Self::Runtime(left), Self::Runtime(right)) => {
+//                 *left.lock().expect("pancking") == *right.lock().expect("panicking")
+//             }
+//             (Self::Native(left), Self::Native(right)) => {
+//                 *left.lock().expect("pancking") == *right.lock().expect("panicking")
+//             }
+//             //they couldnt possibly be equal
+//             (Self::Native(_), Self::Runtime(_)) => false,
+//             (Self::Runtime(_), Self::Native(_)) => false,
+//         }
+//     }
+// }
+// impl Display for ClassInstance {
+//     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+//         match self {
+//             Self::Native(n) => write!(f, "{:?}", n.lock().expect("panicking")),
+//             Self::Runtime(r) => write!(f, "{}", r.lock().expect("panicking")),
+//         }
+//     }
+// }
 
 #[derive(Debug)]
 pub struct Static<T: Into<Value> + Debug + Clone>(T);
@@ -367,7 +419,7 @@ impl<T: Into<Value> + Debug + Clone> Static<T> {
     //     self.0.clone().into()
     // }
     pub fn to_variable(&self) -> Variable {
-        Variable::with_attributes(
+        Variable::new_unchecked(
             self.0.clone().into(),
             crate::runtime::RuntimeType {
                 ty: crate::runtime::VariableType::Any,
@@ -375,7 +427,6 @@ impl<T: Into<Value> + Debug + Clone> Static<T> {
             },
             VariableAttributes::attr_static(),
         )
-        .expect("has the any type")
     }
 }
 

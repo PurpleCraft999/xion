@@ -1,0 +1,5 @@
+fn s(i:int){
+
+}
+
+print(s());

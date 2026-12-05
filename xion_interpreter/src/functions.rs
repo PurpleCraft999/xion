@@ -1,5 +1,9 @@
+use log::warn;
+
 use crate::{
-    Value, ast::{Node, VariableAttributes}, runtime::{Runtime, RuntimeError, RuntimeType, Variable},
+    Value,
+    ast::{Node, VariableAttributes},
+    runtime::{Runtime, RuntimeError, RuntimeType, Variable},
 };
 
 #[derive(Debug, Clone)]
@@ -13,7 +17,6 @@ impl Function {
             Self::NonNative(f) => f.call(args, scope),
             Self::Native(f) => f.call(args),
         }
-        
     }
     pub fn has_header(&self, header: &FunctionHeader) -> bool {
         //toDo
@@ -60,19 +63,21 @@ impl NonNativeFunction {
                 found: args.len(),
             });
         }
-
+        warn!("{:?}", runtime.get_current_scope());
         // let mut runtime = Runtime::with_scope_and_nodes(self.body.clone(), scope);
-        let _scope =    runtime.run(&self.body)?;
+        runtime
+            .get_scope_manager_mut()
+            .push_scope(crate::runtime::ScopeKind::Function);
+        runtime
+            .get_scope_manager_mut()
+            .push_scope(crate::runtime::ScopeKind::Block);
         for (i, (name, ty)) in self.header.parameters.iter().enumerate() {
             let name = name.to_owned();
             let nullable = ty.nullable;
             let ty = ty.ty.to_owned();
-
+            warn!("{name}");
             // let ty = runtime.parse_type(ty)?;
-            let attr = VariableAttributes {
-                // is_nullable: nullable,
-                ..Default::default()
-            };
+            let attr = VariableAttributes::default();
 
             let value = if i < args.len() {
                 args[i].clone()
@@ -86,36 +91,45 @@ impl NonNativeFunction {
                 }
                 Value::Null
             };
-
+            let var =Variable::with_attributes(value, RuntimeType { ty, nullable }, attr)?;
             runtime
-                .get_current_scope_mut()
+                .get_scope_manager_mut()
                 .add_var(
                     name,
-                    Variable::with_attributes(value, RuntimeType { ty, nullable }, attr)?,
+                    var,
                 )
                 .expect("this is safe because these are the first vars made");
         }
+
+        let _scope = runtime.run(&self.body)?;
+        runtime.get_scope_manager_mut().pop_scope();
+        runtime.get_scope_manager_mut().pop_scope();
+
+        // runtime.get_current_scope_mut().return_value=_scope.return_value;
         let log_target = &("function call: ".to_string() + &self.header.name);
         // let ret_value = runtime.run(&[]).map(|v| v.as_value())?;
         //toDO fix
-        match (&self.header.ret_type, None) {
+        match (&self.header.ret_type, _scope.return_value) {
             (None, None) => Ok(None),
-            (None, Some(_)) => {
+            (None, Some(FunctionReturn::NoReturnValue)) => Ok(None),
+            (None, Some(FunctionReturn::Value(_))) => {
                 log::error!(target:log_target,"expected no return value but found one");
                 Err(RuntimeError::Other(
                     "expected no return value but one was found".into(),
                 ))
             }
             //todo fix
-            (Some(ret_type), Some(ret)) if ret_type.can_accept(ret) => Ok(None),
-            (Some(ret_type), Some(ret)) => {
+            (Some(ret_type), Some(FunctionReturn::Value(ret))) if ret_type.can_accept(&ret) => {
+                Ok(Some(ret))
+            }
+            (Some(ret_type), Some(FunctionReturn::Value(ret))) => {
                 log::error!(target:log_target,"return type does not match delcared type");
                 Err(RuntimeError::VariableTypeError {
                     actual_value: ret.value_type(),
                     expected_value: ret_type.clone(),
                 })
             }
-            (Some(_), None) => {
+            (Some(_), Some(FunctionReturn::NoReturnValue) | None) => {
                 log::error!(target:log_target,"expects a return value but found none");
                 Err(RuntimeError::Other(
                     "expects a return value but found none".into(),
@@ -127,13 +141,13 @@ impl NonNativeFunction {
 #[derive(Debug, Clone)]
 pub enum FunctionReturn {
     Value(Value),
-    None,
+    NoReturnValue,
 }
 impl FunctionReturn {
     pub fn as_value(self) -> Option<Value> {
         match self {
             Self::Value(v) => Some(v),
-            Self::None => None,
+            Self::NoReturnValue => None,
         }
     }
 }

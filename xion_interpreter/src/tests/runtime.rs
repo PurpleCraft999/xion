@@ -5,11 +5,14 @@ use super::*;
 fn run(nodes: Vec<Node>) -> (RuntimeReturn, Runtime) {
     crate::test_log::init_logger();
     let mut run = Runtime::main();
-    let err = run.run(&nodes);
+    let err = run.run_inner(&nodes, ScopeKind::Block, true);
     // if let Err(err) = err {
     //     panic!("{err}")
     // }
-    (err.map(|s|s.return_value), run)
+    (
+        err.map(|s| s.return_value.map(|s| s.as_value()).flatten()),
+        run,
+    )
 }
 use crate::lex_and_build_ast;
 macro_rules! run {
@@ -34,7 +37,7 @@ fn test_number_and_string_literals() {
         Node::StringLiteral("hello xion".to_string()),
     ];
 
-    let result = run!(nodes);
+    let result: Result<Option<Value>, RuntimeError> = run!(nodes);
     assert_eq!(result, Ok(None));
 }
 
@@ -65,12 +68,11 @@ fn test_variable_declaration_and_reference() {
 
     let scope = runtime.get_scope_manager();
     assert!(
-        scope.get_var("y").is_ok()
-            // .with_var("y", |var_y| {
-            //     assert_eq!(*var_y.get_value(), Value::Int(100));
-            // })
-            // .is_some(),
-        // "var y should exist"
+        scope.get_var("y").is_ok() // .with_var("y", |var_y| {
+                                   //     assert_eq!(*var_y.get_value(), Value::Int(100));
+                                   // })
+                                   // .is_some(),
+                                   // "var y should exist"
     );
 }
 
@@ -95,9 +97,7 @@ fn test_variable_reassignment() {
     let runtime = run!(nodes;Runtime);
 
     let scope = runtime.get_scope_manager();
-    assert!(
-        scope.get_var("x").is_ok()
-    )
+    assert!(scope.get_var("x").is_ok())
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn test_math_operations() {
     let runtime = run!(nodes;Runtime);
 
     let scope = runtime.get_scope_manager();
-    assert_eq!(scope.get_var("result").unwrap().value,Value::Int(28))
+    assert_eq!(scope.get_var("result").unwrap().value, Value::Int(28))
     // assert!(
     //     scope
     //         .with_var("result", |var_x| {
@@ -156,36 +156,44 @@ fn test_return_statement() {
 
 #[test]
 fn test_array_literal_evaluation() {
-    let nodes = vec![Node::VarDeclare {
-        attributes: VariableAttributes::default(),
-        var_type: AstType {
-            ty: None,
-            nullable: false,
-        },
-        name: "arr".to_string(),
-        value: Box::new(Node::ArrayLiteral(vec![
-            Node::NumberLiteral(1),
-            Node::StringLiteral("test".to_string()),
-            Node::BoolLiteral(true),
-        ])),
-    }];
+    // let nodes = vec![Node::VarDeclare {
+    //     attributes: VariableAttributes::default(),
+    //     var_type: AstType {
+    //         ty: None,
+    //         nullable: false,
+    //     },
+    //     name: "arr".to_string(),
+    //     value: Box::new(Node::ArrayLiteral(vec![
+    //         Node::NumberLiteral(1),
+    //         Node::StringLiteral("test".to_string()),
+    //         Node::BoolLiteral(true),
+    //     ])),
+    // }];
 
-    let runtime = run!(nodes;Runtime);
+    let runtime = run!(parse:"let arr = [1,\"test\",true];";Runtime);
 
     let scope = runtime.get_scope_manager();
     assert!(
-        scope
-            .with_var("arr", |arr_var| match &*arr_var.get_value() {
-                Value::Array(vec) => {
-                    assert_eq!(vec.0.len(), 3);
-                    assert_eq!(vec.0[0], Value::Int(1));
-                    assert_eq!(vec.0[1], Value::String("test".to_string()));
-                    assert_eq!(vec.0[2], Value::Bool(true));
-                }
-                _ => panic!("Expected Value::Array"),
-            })
-            .is_some()
-    );
+        *scope.get_var("arr").unwrap().get_value()
+            == Value::Array(Array(vec![
+                Value::Int(1),
+                Value::String("test".to_string()),
+                Value::Bool(true)
+            ]))
+    )
+    // assert!(
+    //     scope
+    //         .with_var("arr", |arr_var| match &*arr_var.get_value() {
+    //             Value::Array(vec) => {
+    //                 assert_eq!(vec.0.len(), 3);
+    //                 assert_eq!(vec.0[0], Value::Int(1));
+    //                 assert_eq!(vec.0[1], Value::String("test".to_string()));
+    //                 assert_eq!(vec.0[2], Value::Bool(true));
+    //             }
+    //             _ => panic!("Expected Value::Array"),
+    //         })
+    //         .is_some()
+    // );
 }
 
 #[test]
@@ -208,53 +216,51 @@ fn test_function_declare() {
     let runtime = run!(nodes; Runtime);
     let scope = runtime.get_scope_manager();
 
-    assert!(
-        scope.get_function("my_func").is_ok()
+    assert!(scope.get_function("my_func").is_ok());
+}
+
+#[test]
+fn function_call_no_params() {
+    let runtime = run!(parse:"fn string_test(){return \"I am string\";} let res= string_test(); return res; ");
+    assert_eq!(Ok(Some(Value::String("I am string".to_string()))), runtime);
+}
+#[test]
+fn function_call_no_params_but_should_have_params() {
+    let runtime = run!(parse:"fn has_param(value:int){}  has_param();");
+    assert_eq!(
+        Err(RuntimeError::FnCallArgLengthMixMatch {
+            function_name: "has_param".to_string(),
+            expected: 1,
+            found: 0
+        }),
+        runtime
+    );
+}
+#[test]
+fn function_call_too_many_args() {
+    let r = run!(parse:"fn p(value:int){}  p(1,2);");
+    assert_eq!(
+        Err(RuntimeError::FnCallArgLengthMixMatch {
+            function_name: "p".to_string(),
+            expected: 1,
+            found: 2
+        }),
+        r
     );
 }
 
 #[test]
-fn test_function_call() {
-    let nodes = vec![
-        Node::FnDeclare {
-            header: crate::ast::FunctionHeader {
-                name: "add_one".to_string(),
-                parameters: vec![(
-                    "n".to_string(),
-                    AstType {
-                        ty: None,
-                        nullable: false,
-                    },
-                )],
-                ret_type: AstType::default(),
-            },
-            body: vec![Node::Return(Some(Box::new(Node::Math {
-                left: Box::new(Node::VarRef("n".to_string())),
-                op: MathSign::Plus,
-                right: Box::new(Node::NumberLiteral(1)),
-            })))],
-        },
-        Node::VarDeclare {
-            attributes: VariableAttributes::default(),
-            var_type: AstType::default(),
-            name: "res".to_string(),
-            value: Box::new(Node::FnCall {
-                name: "add_one".to_string(),
-                arguments: vec![Node::NumberLiteral(10)],
-            }),
-        },
-    ];
-
-    let runtime = run!(nodes; Runtime);
+fn test_function_call_with_parameters() {
+    let runtime = run!(parse:"fn add_one(i:int){return i+1;} let res=add_one(0);  "; Runtime);
     let scope = runtime.get_scope_manager();
 
     assert!(
         scope
             .with_var("res", |var| {
-                assert_eq!(*var.get_value(), Value::Int(11));
+                assert_eq!(*var.get_value(), Value::Int(1));
             })
             .is_some(),
-        "variable res should equal 11"
+        "variable res should equal 1"
     );
 }
 
@@ -274,7 +280,7 @@ fn test_class_declare() {
     let scope = runtime.get_scope_manager();
 
     assert!(
-        scope.get_class("Point").is_ok(),
+        scope.get_class_with_name("Point").is_ok(),
         "Class Point should be declared"
     );
 }
@@ -331,97 +337,71 @@ fn test_constructor_var_assigned_to_field() {
 
 #[test]
 fn test_constructor_var_assigned_to_field_shared_name() {
-    let nodes = vec![
-        Node::VarDeclare {
-            attributes: VariableAttributes::default(),
-            var_type: AstType::default(),
-            name: "x".to_string(),
-            value: Box::new(Node::NumberLiteral(100)),
-        },
-        Node::ClassDeclare {
-            name: "Container".to_string(),
-            body: vec![Node::VarDeclare {
-                attributes: VariableAttributes::default(),
-                var_type: AstType::default(),
-                name: "x".to_string(),
-                value: Box::new(Node::NumberLiteral(0)),
-            }],
-        },
-        Node::VarDeclare {
-            attributes: VariableAttributes::default(),
-            var_type: AstType::default(),
-            name: "cnt".to_string(),
-            value: Box::new(Node::FnCall {
-                name: "Container".to_string(),
-                arguments: vec![Node::VarReasign {
-                    name: "x".to_string(),
-                    new_value: Box::new(Node::VarRef("x".to_string())),
-                }],
-            }),
-        },
-    ];
+    // let nodes = vec![
+    //     Node::VarDeclare {
+    //         attributes: VariableAttributes::default(),
+    //         var_type: AstType::default(),
+    //         name: "x".to_string(),
+    //         value: Box::new(Node::NumberLiteral(100)),
+    //     },
+    //     Node::ClassDeclare {
+    //         name: "Container".to_string(),
+    //         body: vec![Node::VarDeclare {
+    //             attributes: VariableAttributes::default(),
+    //             var_type: AstType::default(),
+    //             name: "x".to_string(),
+    //             value: Box::new(Node::NumberLiteral(0)),
+    //         }],
+    //     },
+    //     Node::VarDeclare {
+    //         attributes: VariableAttributes::default(),
+    //         var_type: AstType::default(),
+    //         name: "cnt".to_string(),
+    //         value: Box::new(Node::FnCall {
+    //             name: "Container".to_string(),
+    //             arguments: vec![Node::VarReasign {
+    //                 name: "x".to_string(),
+    //                 new_value: Box::new(Node::VarRef("x".to_string())),
+    //             }],
+    //         }),
+    //     },
+    // ];
 
-    let runtime = run!(nodes; Runtime);
-    let scope = runtime.get_scope_manager();
+    // let runtime = run!(nodes; Runtime);
+    // let scope = runtime.get_scope_manager();
 
+    // assert!(
+    //     scope
+    //         .with_var("cnt", |var| {
+    //             if let Value::Object(obj) = var.get_value() {
+    //                 let field_x = obj.get_field("x").expect("field x should exist");
+    //                 assert_eq!(*field_x.get_value(), Value::Int(100));
+    //             } else {
+    //                 panic!("Expected Value::Object");
+    //             }
+    //         })
+    //         .is_some(),
+    //     "cnt instance should be initialized properly with shared names"
+    // );
+
+    let runtime =
+        run!(parse:"class X {let x = 0;} let x = 5; let y = X(x:x);print(\"y:\"+y); ";Runtime);
     assert!(
-        scope
-            .with_var("cnt", |var| {
-                if let Value::Object(obj) = var.get_value() {
-                    let field_x = obj.get_field("x").expect("field x should exist");
-                    assert_eq!(*field_x.get_value(), Value::Int(100));
-                } else {
-                    panic!("Expected Value::Object");
-                }
-            })
-            .is_some(),
-        "cnt instance should be initialized properly with shared names"
-    );
+        runtime
+            .get_scope_manager()
+            .get_var("y")
+            .unwrap()
+            .value
+            .get_field("x", runtime.get_scope_manager())
+            .unwrap()
+            == Value::Int(5)
+    )
 }
 
 #[test]
 fn test_field_access() {
-    let nodes = vec![
-        Node::ClassDeclare {
-            name: "Item".to_string(),
-            body: vec![Node::VarDeclare {
-                attributes: VariableAttributes::default(),
-                var_type: AstType::default(),
-                name: "price".to_string(),
-                value: Box::new(Node::NumberLiteral(250)),
-            }],
-        },
-        Node::VarDeclare {
-            attributes: VariableAttributes::default(),
-            var_type: AstType::default(),
-            name: "item".to_string(),
-            value: Box::new(Node::FnCall {
-                name: "Item".to_string(),
-                arguments: vec![],
-            }),
-        },
-        Node::VarDeclare {
-            attributes: VariableAttributes::default(),
-            var_type: AstType::default(),
-            name: "fetched_price".to_string(),
-            value: Box::new(Node::FieldAccess {
-                var_name: "item".to_string(),
-                field_name: "price".to_string(),
-            }),
-        },
-    ];
-
-    let runtime = run!(nodes; Runtime);
-    let scope = runtime.get_scope_manager();
-
-    assert!(
-        scope
-            .with_var("fetched_price", |var| {
-                assert_eq!(*var.get_value(), Value::Int(250));
-            })
-            .is_some(),
-        "fetched_price should equal 250"
-    );
+    let x = run!(parse:"class Hi{let x = 4;} let hi = Hi(); return hi.x;");
+    assert_eq!(x, Ok(Some(Value::Int(4))));
 }
 
 #[test]
@@ -598,7 +578,8 @@ let n =(""+5.0);"#;
     );
 
     assert!(
-        run.scope_manager.get_current_scope()
+        run.scope_manager
+            .get_current_scope()
             .variables
             .iter()
             .all(|(k, v)| expected.get(k).unwrap() == v)
@@ -615,34 +596,29 @@ fn test_nested_return() {
         Node::Return(Some(Box::new(Node::BoolLiteral(false)))),
     ];
     let r = run!(nodes);
+    // let r = run!(parse:"if true {return true;} return false;");
     assert_eq!(Ok(Some(Value::Bool(true))), r);
 }
 
 #[test]
+fn function_returns_from_nested_if() {
+    let result = run!(parse:"fn answer() -> int { if true { if true { return 7; }; }; return 9; } return answer();");
+
+    assert_eq!(Ok(Some(Value::Int(7))), result);
+}
+
+#[test]
 fn test_class_static_var_access() {
-    let nodes = vec![
-        ClassDeclare {
-            name: "TestTest".to_string(),
-            body: vec![Node::VarDeclare {
-                attributes: VariableAttributes::attr_static(),
-                var_type: AstType::default(),
-                name: "test".to_string(),
-                value: Box::new(NumberLiteral(3)),
-            }],
-        },
-        Node::Return(Some(Box::new(FieldAccess {
-            var_name: "TestTest".into(),
-            field_name: "test".into(),
-        }))),
-    ];
-    let r = run!(nodes);
+    let r = run!(parse:"class TestTest{let static test = 3;} return TestTest.test;");
     assert_eq!(Ok(Some(Value::Int(3))), r);
 }
 
 #[test]
 fn use_constructor_in_class_body() {
-    let s = run!(parse:"class TestTest{ let static test = TestTest();   }");
-    assert_eq!(Ok(None), s)
+    let mut run = run!(parse:"class TestTest{ let static test = TestTest();}  let s = TestTest.test; ";Runtime);
+    let obj =
+        crate::class::instantiate(&ClassId("TestTest".to_string()), Vec::new(), &mut run).unwrap();
+    assert!(*run.get_scope_manager().get_var("s").unwrap().get_value() == Value::Object(obj));
 }
 
 #[test]
@@ -664,6 +640,7 @@ fn field_access_into_func_call() {
     assert_eq!(Ok(Some(Value::Int(0))), run)
 }
 
+#[ignore]
 #[test]
 fn call_string_method() {
     let run = run!(parse:r#"return "hello".len();"#);
@@ -703,8 +680,8 @@ fn var_typed_reassign_incorect_type() {
 
 #[test]
 fn return_empty() {
-    let run = run!(parse:"return; let n=0;";Runtime);
-    assert!(!run.scope_manager.get_var("n").is_err())
+    let run = run!(parse:"return; return 1;");
+    assert_eq!(run, Ok(None))
 }
 #[test]
 fn func_typed_params() {

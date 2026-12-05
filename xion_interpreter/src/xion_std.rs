@@ -151,9 +151,6 @@
 //                     scope.add_class(crate::class::Class::Native(class)).expect("class names are unique");
 //                 }
 
-
-
-
 //                 $map.insert($name.to_string(),scope);
 //                 }
 

@@ -1,10 +1,10 @@
 use std::{fs, path::PathBuf};
 
 use log::{debug, error};
-use xion_interpreter::{runtime::Runtime};
+use xion_interpreter::runtime::Runtime;
 
 fn main() {
-    log::set_max_level(log::LevelFilter::Info);
+    log::set_max_level(log::LevelFilter::Debug);
     log::set_boxed_logger(Box::new(simple_logger::SimpleLogger::new()))
         .expect("only returns error when the logger is already set");
 
@@ -12,7 +12,7 @@ fn main() {
 
     #[cfg(debug_assertions)]
     {
-        main_file = "xion_interpreter/test_programs/group.xn".to_string();
+        main_file = "xion_interpreter/test_programs/scratch.xn".to_string();
     }
 
     #[cfg(not(debug_assertions))]
@@ -39,7 +39,13 @@ fn main() {
     let mut runtime = Runtime::main();
 
     debug!("{runtime:?}");
-    runtime.run(&nodes.nodes).unwrap();
+    runtime
+        .run_inner(
+            &nodes.nodes,
+            xion_interpreter::runtime::ScopeKind::Global,
+            true,
+        )
+        .unwrap();
     // match runtime.run(nodes) {
     //     Ok(FunctionReturn::Value(v)) => println!("program finished with an output of {v}"),
     //     Ok(FunctionReturn::None) => println!("program finished with no output"),

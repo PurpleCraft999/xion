@@ -542,6 +542,8 @@ fn name_to_var_type(name: &str) -> Option<Ident> {
         "ClassInstance" => "Object",
         "Class" => "Class",
         "NativeClass" => "Class",
+        "RuntimeClassInstance" => "Object",
+        "ClassId" => "Class",
         _ => {
             fs::write("/home/towner/code/rust/xion/name_to_var_type_out.txt", name).unwrap();
             return None;
@@ -841,7 +843,7 @@ pub fn value_helper(attr: TokenStream, item: TokenStream) -> TokenStream {
                 var_ty = quote! {VariableType::Class(self.clone())}
             }
             if var_ty.to_string() == "VariableType :: Object" {
-                var_ty = quote! {VariableType::Object(self.class())}
+                var_ty = quote! {VariableType::Object(self.class().clone())}
             }
 
             let attr = quote! {VariableAttributes{..Default::default()}};

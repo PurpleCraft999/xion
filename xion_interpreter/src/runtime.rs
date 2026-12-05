@@ -2,24 +2,23 @@ use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fmt::{Debug, Display};
 use std::ops::Deref;
-use std::sync::{Arc};
+use std::sync::Arc;
 
 use log::{debug, error};
 
 use crate::ast::{MathSign, Node};
 use crate::ast::{Node::*, VariableAttributes};
 use crate::class::{
-    Class, ClassDefinitionError, ClassInstance, ClassPath, NativeClass, RuntimeClass,
+    ClassDefinitionError, ClassId, ClassPath, RuntimeClass, RuntimeClassInstance, instantiate,
 };
 use crate::functions::{
     Function, FunctionHeader, FunctionReturn, NativeFunction, NonNativeFunction,
 };
 use crate::runtime::MathError::{InvalidTypeLeft, InvalidTypeRight};
-use crate::runtime::RuntimeError::{ Other};
 // use crate::{ xion_std};
 
 pub type RuntimeReturn = Result<Option<Value>, RuntimeError>;
-
+// #[deprecated    ]
 #[derive(Debug)]
 pub struct Runtime {
     scope_manager: ScopeManager,
@@ -27,7 +26,27 @@ pub struct Runtime {
 }
 impl Runtime {
     pub fn main() -> Self {
-        let scope_manager = ScopeManager::new();
+        let mut scope_manager = ScopeManager::new();
+        {
+            #[derive(Debug)]
+            struct Print;
+            impl NativeFunction for Print {
+                fn call(&self, args: Vec<Value>) -> Result<Option<Value>, RuntimeError> {
+                    print!(
+                        "{}{}",
+                        args[0],
+                        args.get(1).get_or_insert(&Value::String("\n".to_string()))
+                    );
+
+                    Ok(None)
+                }
+            }
+
+            scope_manager
+                .get_current_scope_mut()
+                .add_native_function("print", Arc::new(Print))
+                .expect("no errors added print");
+        }
         // if let Err(e) = scope.add_module("lang") {
         //     error!("error adding lang module: {e}");
         //     return Err("could not add the lang module to startup".to_string());
@@ -56,11 +75,13 @@ impl Runtime {
     pub fn get_scope_manager_mut(&mut self) -> &mut ScopeManager {
         &mut self.scope_manager
     }
-    pub fn get_scope_manager(&self)->&ScopeManager{
+    pub fn get_scope_manager(&self) -> &ScopeManager {
         &self.scope_manager
     }
 
-    fn eval(&mut self, node: Node) -> RuntimeReturn {
+    pub fn eval(&mut self, node: Node) -> RuntimeReturn {
+        debug!("{node:?}");
+
         match node {
             VarDeclare {
                 attributes,
@@ -80,7 +101,7 @@ impl Runtime {
                     },
                     attributes,
                 )?;
-                self.get_current_scope_mut().add_var(name.clone(), var)?;
+                self.get_scope_manager_mut().add_var(name, var)?;
 
                 Ok(None)
             }
@@ -94,7 +115,6 @@ impl Runtime {
             // .ok_or(RuntimeError::DoesNotExist(format!(
             //     "cannot get variable \"{var}\""
             // )))
-            
             VarReasign { name, new_value } => {
                 let new_value = self.eval(*new_value)?.ok_or(RuntimeError::RequireValue)?;
                 // self.get_current_scope_mut()
@@ -104,8 +124,10 @@ impl Runtime {
                 //     )))
                 //     .flatten()
                 //     .map(|_| None)
-                let var = self.get_scope_manager_mut().get_var_mut(&name)?;
-                var.value = new_value;
+                self.get_scope_manager_mut()
+                    .get_var_mut(&name)?
+                    .reassign_value(new_value)?;
+
                 Ok(None)
             }
             NumberLiteral(num) => Ok(Some(Value::Int(num))),
@@ -120,11 +142,18 @@ impl Runtime {
                 // }
 
                 //class constructor
-                if let Ok(class) = self.scope_manager.get_class(&func_name) {
-                    Ok(Some(Value::Object(class.instantiate(arguments, self)?)))
+                if let Ok(class) = self.scope_manager.get_class_with_name(&func_name) {
+                    Ok(Some(Value::Object(instantiate(
+                        &class.id(),
+                        arguments,
+                        self,
+                    )?)))
                 } else {
                     let arguments = self.eval_list(arguments)?;
-                    let func = self.get_scope_manager_mut().get_function(&func_name)?.clone();
+                    let func = self
+                        .get_scope_manager_mut()
+                        .get_function(&func_name)?
+                        .clone();
                     // .with_function(&func_name, |func| func.clone())
                     // .ok_or(DoesNotExist(format!(
                     //     "cannot call function \"{}\"",
@@ -137,13 +166,13 @@ impl Runtime {
                 }
             }
             BoolLiteral(b) => Ok(Some(Value::Bool(b))),
-            Return(value) => {
+            Node::Return(value) => {
                 let value = if let Some(value) = value {
                     FunctionReturn::Value(self.eval(*value)?.ok_or(RuntimeError::RequireValue)?)
                 } else {
-                    FunctionReturn::None
+                    FunctionReturn::NoReturnValue
                 };
-                self.get_scope_manager_mut().return_scope(value.as_value());
+                self.get_scope_manager_mut().set_return_value(value);
 
                 Ok(None)
             }
@@ -164,8 +193,8 @@ impl Runtime {
             }
             ArrayLiteral(vec) => Ok(Some(Value::Array(Array(self.eval_list(vec)?)))),
             MethodCall {
-                var_name:_,
-                method_name:_,
+                var_name: _,
+                method_name: _,
                 args,
             } => {
                 let _args = self.eval_list(args)?;
@@ -188,20 +217,12 @@ impl Runtime {
             FieldAccess {
                 var_name,
                 field_name,
-            } => {
-                self.get_scope_manager_mut()
-                    .get_var_mut(&var_name)?
-                    .get_value()
-                    .get_field(&field_name)
-                    .map(Some)
-
-                // match x.map(|r| r.map(Some)) {
-                //     Some(r) => r,
-                //     None => Err(RuntimeError::DoesNotExist(format!(
-                //         "cannot find {var_name}"
-                //     ))),
-                // }
-            }
+            } => self
+                .get_scope_manager()
+                .get_var(&var_name)?
+                .get_value()
+                .get_field(&field_name, self.get_scope_manager())
+                .map(Some),
             FieldReasign {
                 var_name,
                 field_name,
@@ -215,17 +236,13 @@ impl Runtime {
                 // *v=new_value;
                 Ok(None)
             }
-            If { condition, body:_ } => {
+            If { condition, body } => {
                 let condition = self.eval(*condition)?.ok_or(RuntimeError::RequireValue)?;
                 if let Some(b) = condition.to_bool() {
-                    if b {
-                        // let mut runtime = self.run(&body)?;
-                        // runtime.run()?;
-
-                        // self.return_value = runtime.return_value;
-
-                        // *self.get_current_scope_mut() =
-                        // current_scope.lock().expect("panicking").clone();
+                    if b &&
+                         let Some(return_value) = self.run(&body)?.return_value {
+                            self.get_scope_manager_mut().set_return_value(return_value);
+                        
                     }
                     Ok(None)
                 } else {
@@ -264,7 +281,9 @@ impl Runtime {
                                 .ok_or(RuntimeError::RequireValue)?;
                             eval_other_node(value, *other, runtime)
                         }
-                        VarRef(field_name) => value.get_field(&field_name).map(Some),
+                        VarRef(field_name) => value
+                            .get_field(&field_name, &runtime.scope_manager)
+                            .map(Some),
                         VarReasign { name, new_value } => value
                             .reassign_field(
                                 &name,
@@ -278,7 +297,8 @@ impl Runtime {
                             method_name,
                             args,
                         } => {
-                            let mut field = value.get_field(&var_name)?;
+                            let mut field =
+                                value.get_field(&var_name, runtime.get_scope_manager())?;
                             field.invoke_method(&method_name, runtime.eval_list(args)?, runtime)
                         }
                         _ => runtime.eval(other),
@@ -311,8 +331,9 @@ impl Runtime {
                 // let (static_fields, body) = &body.into_iter().partition(
                 //     |t| matches!(t,Node::VarDeclare { attributes,.. } if attributes.is_static()),
                 // );
-
-                let  class_body = self.run(&body)?;
+                let (static_fields, body):(Vec<Node>,Vec<Node>) = body.iter().cloned().partition(|t| matches!(t,Node::VarDeclare { attributes,.. } if attributes.is_static()));
+                // warn!("here");
+                let class_body = self.run_function(&body)?;
                 // class_body.run()?;
                 let path = ClassPath::new("".to_string(), class_name.clone());
 
@@ -323,17 +344,17 @@ impl Runtime {
                     class_body.static_variables,
                 )
                 .map_err(RuntimeError::ClassDefinitionError)?;
-
+                // self.get_scope_manager_mut().
                 // self.get_current_scope_mut()
                 //     .make_class(runtime_class, static_fields)?;
-
+                self.define_class(_runtime_class, static_fields)?;
                 // self.get_current_scope_mut().add_constructor(name)?;
                 Ok(())
             }
             FnDeclare { header, body } => {
                 // let parameters = params.into_iter().map_while(|(n,ty)|Some((n,self.parse_type(ty.ty.as_deref()).ok()?)))
                 let header = self.convert_from_ast_header_to_runtime_header(header)?;
-                self.get_current_scope_mut()
+                self.get_scope_manager_mut()
                     .add_func(NonNativeFunction::new(header, body))?;
                 Ok(())
             }
@@ -346,7 +367,7 @@ impl Runtime {
                             let header = self.convert_from_ast_header_to_runtime_header(func)?;
 
                             for (ty, v) in &types {
-                                if !v.has_method(&header) {
+                                if !v.has_method(&header, self.get_scope_manager()) {
                                     return Err(RuntimeError::DoesNotExist(format!(
                                         "method {:?} on type {ty}",
                                         header
@@ -366,7 +387,7 @@ impl Runtime {
                     }
                 }
 
-                self.get_current_scope_mut().add_group(Group {
+                self.get_scope_manager_mut().add_group(Group {
                     name,
                     function_names,
                     types,
@@ -380,12 +401,51 @@ impl Runtime {
 
                 Ok(())
             }
-            Import(name) => self
-                .get_current_scope_mut()
-                .add_module(&name)
-                .map_err(|e| Other(format!("import error: {e}"))),
+            Import(_)=>panic!("not implented"),
+            // Import(name) => self
+            //     .get_current_scope_mut()
+            //     .add_module(&name)
+            //     .map_err(|e| Other(format!("import error: {e}"))),
             _ => Ok(()),
         }
+    }
+    pub fn define_class(
+        &mut self,
+        class: RuntimeClass,
+        static_fields: Vec<Node>,
+    ) -> Result<(), RuntimeError> {
+        if self.get_scope_manager().has_identifier(class.name()) {
+            return Err(RuntimeError::AlreadyExists(format!(
+                "class {}",
+                class.name()
+            )));
+        }
+        // warn!("{:?}",class.fields);
+        let name = class.name().to_owned();
+        let id = class.id();
+        self.get_current_scope_mut()
+            .classes
+            .insert(class.name().to_string(), class);
+
+        let scope = self.run(&static_fields)?;
+        self.get_current_scope_mut()
+            .classes
+            .get_mut(&name)
+            .expect("the class was just made")
+            .static_fields = scope.static_variables;
+        self.get_scope_manager_mut().add_var(
+            name,
+            Variable::new_unchecked(
+                Value::Class(id.clone()),
+                RuntimeType {
+                    ty: VariableType::Class(id),
+                    nullable: false,
+                },
+                VariableAttributes::attr_static(),
+            ),
+        )?;
+
+        Ok(())
     }
 
     fn convert_from_ast_header_to_runtime_header(
@@ -435,26 +495,26 @@ impl Runtime {
                 "float" => VariableType::Float,
                 "bool" => VariableType::Bool,
                 "Any" => VariableType::Any,
-                "Class" => VariableType::Class(self.scope_manager.get_class(ty)?),
+                "Class" => VariableType::Class(self.scope_manager.get_class_with_name(ty)?.id()),
                 group
                     if let group = GroupId(group.to_string())
                         && self.scope_manager.has_group(&group) =>
                 {
                     VariableType::Group(
-                        self.scope_manager
-                            .get_group(&group)
-                            .expect("the group was just checked to exist")
-                            .clone(),
+                        Box::new(self.scope_manager
+                        .get_group(&group)
+                        .expect("the group was just checked to exist").clone())
+                            ,
                     )
                 }
-                _ => VariableType::Object(self.scope_manager.get_class(ty)?),
+                _ => VariableType::Object(self.scope_manager.get_class_with_name(ty)?.id()),
             }
         } else {
             VariableType::Any
         };
         Ok(ty)
     }
-    ///makes a child scope
+    // ///makes a child scope
     // fn child_scope(&self) -> Scope {
     //     self.get_current_scope().child()
     // }
@@ -499,35 +559,63 @@ impl Runtime {
         Ok(None)
     }
 
+    // pub fn run(&mut self, nodes: &[Node]) -> Result<Scope, RuntimeError> {
+    //     self.parse_ahead(nodes)?;
+    //     self.scope_manager.push_scope(ScopeKind::Block);
+    //     // let nodes = std::mem::take(&mut self.nodes);
+    //     for node in nodes {
+    //         debug!("executing node:{node:?}");
+    //         self.eval(node.clone())?;
+    //         // if self.return_value.is_some() {
+    //         //     break;
+    //         // }
+    //     }
+    //     debug!("{self:?}");
+    //     // Ok(match &self.return_value {
+    //     //     Some(FunctionReturn::Value(v)) => FunctionReturn::Value(v.clone()),
+    //     //     _ => FunctionReturn::None,
+    //     // })
+    //     Ok(self
+    //         .scope_manager
+    //         .pop_scope()
+    //         .expect("we push a scope at the start"))
+    //     // Ok(())
+    // }
     pub fn run(&mut self, nodes: &[Node]) -> Result<Scope, RuntimeError> {
-        self.parse_ahead(nodes)?;
-        // self.scope_manager.push_scope(ScopeKind::Block);
-        // let nodes = std::mem::take(&mut self.nodes);
-        for node in nodes {
-            debug!("executing node:{node:?}");
-            self.eval(node.clone())?;
-            // if self.return_value.is_some() {
-            //     break;
-            // }
+        self.run_inner(nodes, ScopeKind::Block, false)
+    }
+    pub fn run_function(&mut self, nodes: &[Node]) -> Result<Scope, RuntimeError> {
+        self.run_inner(nodes, ScopeKind::Function, false)
+    }
+
+    pub fn run_inner(
+        &mut self,
+        nodes: &[Node],
+        scope_kind: ScopeKind,
+        is_main: bool,
+    ) -> Result<Scope, RuntimeError> {
+        if !is_main {
+            self.get_scope_manager_mut().push_scope(scope_kind);
         }
-        debug!("{self:?}");
-        // Ok(match &self.return_value {
-        //     Some(FunctionReturn::Value(v)) => FunctionReturn::Value(v.clone()),
-        //     _ => FunctionReturn::None,
-        // })
-        Ok(self
-            .scope_manager
-            .pop_scope()
-            .expect("we push a scope at the start"))
-        // Ok(())
+        self.parse_ahead(nodes)?;
+
+        for node in nodes {
+            self.eval(node.clone())?;
+            if self.get_current_scope().return_value.is_some() {
+                break;
+            }
+        }
+        debug!("{:?}", self.scope_manager);
+
+        if !is_main {
+            self.get_scope_manager_mut()
+                .pop_scope()
+                .ok_or(RuntimeError::Other("popped but not pushed".to_string()))
+        } else {
+            Ok(self.get_scope_manager().get_global_scope().clone())
+        }
     }
 }
-
-
-
-
-
-
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RuntimeType {
@@ -547,9 +635,9 @@ pub enum Value {
     Int(i64),
     Bool(bool),
     Array(Array),
-    Object(ClassInstance),
+    Object(RuntimeClassInstance),
     Float(f64),
-    Class(Class),
+    Class(ClassId),
     Group(GroupId, Box<Value>),
     Null,
 }
@@ -562,8 +650,8 @@ impl Value {
             Self::Float(_) => "float".to_string(),
             Self::Int(_) => "int".to_string(),
             Self::Null => "null".to_string(),
-            Self::Class(c) => c.name().to_string(),
-            Self::Object(o) => o.class().name().to_string(),
+            Self::Class(c) => c.to_string(),
+            Self::Object(o) => o.class().to_string(),
             Self::Group(g, _) => g.0.to_string(),
         }
     }
@@ -587,6 +675,7 @@ impl Value {
                 Value::Array(right) => Ok(Value::String(left.to_owned() + &right.to_string())),
                 Value::Float(right) => Ok(Value::String(left.to_owned() + &right.to_string())),
                 Value::Null => Ok(Value::String(left.to_owned() + "null")),
+                Value::Object(right) => Ok(Value::String(left.to_owned() + &right.to_string())),
                 _ => unimplemented!(),
             },
             Value::Array(left) => match other {
@@ -745,22 +834,23 @@ impl Value {
             }),
         }
     }
-    pub fn get_field(&self, field_name: &str) -> Result<Value, RuntimeError> {
+    pub fn get_field(&self, field_name: &str, scope: &ScopeManager) -> Result<Value, RuntimeError> {
         match self {
             Value::Object(obj) => obj
                 .get_field(field_name)
                 .map(|v| v.get_value().clone())
                 .ok_or(RuntimeError::DoesNotExist(format!(
                     "field {field_name} in class {}",
-                    obj.class().name()
+                    obj.class()
                 ))),
             //static variables
-            Value::Class(class) => class
+            Value::Class(class) => scope
+                .get_class_with_name(&class.to_string())?
                 .get_static_field(field_name)
-                .map(|s| s.to_value())
+                .map(|s| s.get_value().clone())
                 .ok_or(RuntimeError::DoesNotExist(format!(
                     "static field {field_name} in class {}",
-                    class.name()
+                    class
                 ))),
 
             v => Err(RuntimeError::TypeErrorMultiplePosibleValues {
@@ -775,7 +865,7 @@ impl Value {
         new_value: Value,
     ) -> Result<(), RuntimeError> {
         match self {
-            Value::Object(obj) => obj.get_field_mut(field_name, |v| v.reassign_value(new_value)),
+            Value::Object(obj) => obj.get_field_mut(field_name)?.reassign_value(new_value),
             // Value::Group(g,v )
             e => {
                 error!(
@@ -817,30 +907,30 @@ pub trait ToVariable {
     fn to_variable(self) -> Variable;
 }
 
-impl From<Arc<dyn NativeClass>> for Value {
-    fn from(value: Arc<dyn NativeClass>) -> Self {
-        Value::Class(Class::Native(value))
-    }
-}
-impl FromValue for Arc<dyn NativeClass> {
-    fn from_value(value: Value) -> Result<Self, RuntimeError>
-    where
-        Self: Sized,
-    {
-        match value {
-            Value::Class(c) => match c {
-                Class::Native(n) => Ok(n),
-                Class::Runtime(_) => Err(RuntimeError::Other(
-                    "expected native class found runtime class".to_string(),
-                )),
-            },
-            e => Err(RuntimeError::TypeError {
-                actual_value: e.value_type(),
-                expected_value: ValueType::Class,
-            }),
-        }
-    }
-}
+// impl From<Arc<dyn NativeClass>> for Value {
+//     fn from(value: Arc<dyn NativeClass>) -> Self {
+//         Value::Class(Class::Native(value))
+//     }
+// }
+// impl FromValue for Arc<dyn NativeClass> {
+//     fn from_value(value: Value) -> Result<Self, RuntimeError>
+//     where
+//         Self: Sized,
+//     {
+//         match value {
+//             Value::Class(c) => match c {
+//                 Class::Native(n) => Ok(n),
+//                 Class::Runtime(_) => Err(RuntimeError::Other(
+//                     "expected native class found runtime class".to_string(),
+//                 )),
+//             },
+//             e => Err(RuntimeError::TypeError {
+//                 actual_value: e.value_type(),
+//                 expected_value: ValueType::Class,
+//             }),
+//         }
+//     }
+// }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValueType {
@@ -971,18 +1061,18 @@ pub enum ScopeKind {
 
 #[derive(Debug, Clone)]
 pub struct Scope {
-    pub(crate) return_value:Option<Value>,
+    pub(crate) return_value: Option<FunctionReturn>,
     pub(crate) kind: ScopeKind,
     pub(crate) variables: HashMap<String, Variable>,
     pub(crate) static_variables: HashMap<String, Variable>,
     pub(crate) functions: HashMap<String, Function>,
-    pub(crate) classes: HashMap<String, Class>,
+    pub(crate) classes: HashMap<String, RuntimeClass>,
     pub(crate) groups: HashMap<GroupId, Group>,
 }
 impl Scope {
     pub fn new(kind: ScopeKind) -> Self {
         Self {
-            return_value:None,
+            return_value: None,
             kind,
             variables: HashMap::new(),
             functions: HashMap::new(),
@@ -991,7 +1081,7 @@ impl Scope {
             groups: HashMap::new(),
         }
     }
-    pub fn into_return_value(self)->Option<Value>{
+    pub fn into_return_value(self) -> Option<FunctionReturn> {
         self.return_value
     }
     // pub fn child(&self) -> Self {
@@ -1002,6 +1092,7 @@ impl Scope {
             || self.functions.contains_key(name)
             || self.groups.contains_key(&GroupId(name.to_string()))
     }
+    //this is kept temperarly
     pub fn add_native_function(
         &mut self,
         name: &str,
@@ -1017,220 +1108,9 @@ impl Scope {
             Ok(())
         }
     }
-    // pub fn get_group(&self, name: &GroupId) -> Option<&Group> {
-    //     match self.groups.get(name) {
-    //         Some(g) => Some(g),
-    //         None => self.parent_scope.as_ref().and_then(|p| p.get_group(name)),
-    //     }
-    // }
-    pub fn add_group(&mut self, group: Group) -> Result<(), RuntimeError> {
-        let name = &group.name;
-        if self.is_global_name(name) {
-            return Err(RuntimeError::AlreadyExists(format!(
-                "cannot add group name taken \"{name}\""
-            )));
-        }
-        self.groups.insert(GroupId(name.clone()), group);
-        Ok(())
-    }
-    // pub fn has_group(&self, name: &GroupId) -> bool {
-    //     self.groups.contains_key(name)
-    //         || self
-    //             .parent_scope
-    //             .as_ref()
-    //             .is_some_and(|s| s.get_group(name).is_some())
-    // }
-
-    // pub fn with_parent(scope: Scope) -> Self {
-    //     // scope.vars=HashMap::new();
-    //     let name = scope.name.clone();
-    //     Self {
-    //         parent_scope: Some(ParentScope::Normal(Box::new(scope))),
-    //         ..Self::new(name)
-    //     }
-    // }
-    // pub fn with_mutable_parent(scope: Arc<Mutex<Scope>>) -> Self {
-    //     let name = scope.lock().expect("panicking").name.clone();
-    //     Self {
-    //         parent_scope: Some(ParentScope::Mut(scope)),
-    //         ..Self::new(name)
-    //     }
-    // }
-
-    pub fn add_var(&mut self, name: String, var: Variable) -> Result<(), RuntimeError> {
-        if self.variables.contains_key(&name) || self.static_variables.contains_key(&name) {
-            return Err(RuntimeError::AlreadyExists(format!(
-                "cannot create variable \"{name}\""
-            )));
-        }
-        if var.attributes.is_static() {
-            self.static_variables.insert(name, var);
-        } else {
-            self.variables.insert(name, var);
-        }
-        Ok(())
-    }
-
-    pub fn add_func(&mut self, func: NonNativeFunction) -> Result<(), RuntimeError> {
-        if self.is_global_name(func.name()) {
-            return Err(RuntimeError::AlreadyExists(format!(
-                "funtion {}",
-                func.name()
-            )));
-        }
-
-        self.functions
-            .insert(func.name().to_owned(), Function::NonNative(func));
-        Ok(())
-    }
-
-    // pub fn with_var_mut<T>(
-    //     &mut self,
-    //     name: &str,
-    //     closure: impl FnOnce(&mut Variable) -> T,
-    // ) -> Option<T> {
-    //     match self.variables.get_mut(name) {
-    //         Some(v) => Some(closure(v)),
-    //         None => {
-    //             if let Some(var) = self.static_variables.get_mut(name) {
-    //                 Some(closure(var))
-    //             } else if let Some(parent) = &mut self.parent_scope {
-    //                 parent.with_var_mut(name, closure)
-    //             } else {
-    //                 error!("variable {name} does not exist");
-
-    //                 None
-    //             }
-    //         }
-    //     }
-    // }
-    // pub fn with_var<T>(&self, name: &str, closure: impl FnOnce(&Variable) -> T) -> Option<T> {
-    //     match self.variables.get(name) {
-    //         Some(v) => Some(closure(v)),
-    //         None => {
-    //             if let Some(var) = self.static_variables.get(name) {
-    //                 Some(closure(var))
-    //             } else if let Some(parent) = &self.parent_scope {
-    //                 parent.with_var(name, closure)
-    //             } else {
-    //                 error!("variable {name} does not exist");
-    //                 None
-    //             }
-    //         }
-    //     }
-    // }
-
-    // pub fn with_function<T>(&self, name: &str, closure: impl FnOnce(&Function) -> T) -> Option<T> {
-    //     match self.functions.get(name) {
-    //         Some(v) => Some(closure(v)),
-    //         None => {
-    //             // if let Some(parent) = &self.parent_scope {
-    //             //     parent.with_function(name, closure)
-    //             // } else {
-    //             //     None
-    //             // }
-    //         }
-    //     }
-    // }
-    ///after init is static variables currently but can be anything that needs to be run after the class is added
-    pub fn add_class(&mut self, class: Class) -> Result<(), RuntimeError> {
-        if self.is_global_name(class.name()) {
-            return Err(RuntimeError::AlreadyExists(format!(
-                "class {}",
-                class.name()
-            )));
-        }
-        // let class = Arc::new(class);
-        self.classes.insert(class.name().to_owned(), class.clone());
-        // self.add_constructor("<init>".to_string()+class.name())?;
-
-        self.add_var(
-            class.name().to_string(),
-            Variable::with_attributes(
-                Value::Class(class.clone()),
-                RuntimeType {
-                    ty: VariableType::Class(class.clone()),
-                    nullable: false,
-                },
-                VariableAttributes::attr_static(),
-            )?,
-        )?;
-        Ok(())
-    }
-
-    // fn make_class(
-    //     &mut self,
-    //     class: RuntimeClass,
-    //     after_init: Vec<Node>,
-    // ) -> Result<(), RuntimeError> {
-    //     let class = Class::Runtime(Arc::new(class));
-    //     self.add_class(class.clone())?;
-    //     let mut after_class_init = Runtime::with_scope_and_nodes(after_init, self.clone());
-    //     after_class_init.run()?;
-
-    //     self.static_variables.remove(class.name());
-
-    //     if let Class::Runtime(r) = class {
-    //         let mut class = Arc::unwrap_or_clone(r);
-    //         class.static_fields = after_class_init.current_scope.static_variables;
-    //         let class = Class::Runtime(Arc::new(class));
-    //         self.classes.insert(class.name().to_string(), class.clone());
-
-    //         self.add_var(
-    //             class.name().to_string(),
-    //             Variable::with_attributes(
-    //                 Value::Class(class.clone()),
-    //                 RuntimeType {
-    //                     ty: VariableType::Class(class),
-    //                     nullable: false,
-    //                 },
-    //                 VariableAttributes::attr_static(),
-    //             )?,
-    //         )?;
-    //         Ok(())
-    //     } else {
-    //         Err(RuntimeError::Other("idk figure this out later".to_string()))
-    //     }
-
-    //     // let class = Arc::new(class);
-    // }
-
-    // pub fn get_class(&self, name: &str) -> Option<Class> {
-    //     self.classes
-    //         .get(name)
-    //         .cloned()
-    //         .or(match &self.parent_scope {
-    //             Some(s) => s.get_class(name),
-    //             None => None,
-    //         })
-    // }
-    // fn extend(&mut self, other: Scope) -> Result<(), RuntimeError> {
-    //     for (name, func) in other.functions {
-    //         match func {
-    //             Function::NonNative(f) => self.add_func(f),
-    //             Function::Native(f) => self.add_native_function(&name, f),
-    //         }?
-    //     }
-    //     for (name, var) in other.variables {
-    //         self.add_var(name, var)?
-    //     }
-    //     for (_, class) in other.classes {
-    //         self.add_class(class)?;
-    //     }
-    //     for (_, group) in other.groups {
-    //         self.add_group(group)?;
-    //     }
-    //     Ok(())
-    // }
-
-    pub fn add_module(&mut self, _name: &str) -> Result<(), RuntimeError> {
-        panic!("feature temp removed");
-        // let module = make_module(name)?;
-        // self.extend(module)
-    }
 }
 
-#[derive(Debug)]
+#[derive(Debug,Default)]
 pub struct ScopeManager {
     scopes: Vec<Scope>,
 }
@@ -1253,21 +1133,24 @@ impl<'a> ScopeManager {
         &self.scopes[0]
     }
 
-    pub fn return_scope(&mut self,value:Option<Value>){
-        self.get_current_scope_mut().return_value=value;
-
-
+    pub fn set_return_value(&mut self, value: FunctionReturn) {
+        self.get_current_scope_mut().return_value = Some(value);
+        // self.traverse_scopes_mut(|s|{s.return_value=Some(value.clone());Some(())}, String::new()).unwrap();
     }
 
     pub fn pop_scope(&mut self) -> Option<Scope> {
         if self.scopes.len() > 1 {
-            self.scopes.pop()
+            // self.scopes.pop()
+            let scope = self.scopes.pop()?;
+            // self.get_current_scope_mut().return_value=scope.return_value.clone();
+
+            Some(scope)
         } else {
             //only global scope left
             None
         }
     }
-    fn traverse_scope_inner<I, R, F,T>(
+    fn traverse_scope_inner<I, R, F, T>(
         scope_iter: I,
         mut f: F,
         does_not_exist_msg: String,
@@ -1277,6 +1160,7 @@ impl<'a> ScopeManager {
         R: Deref<Target = Scope>,
         F: FnMut(R) -> Option<T>,
     {
+        //this is broken functions add a extra scope to work
         let mut value = None;
         for scope in scope_iter.rev() {
             let can_access_variables = scope.kind != ScopeKind::Function;
@@ -1314,8 +1198,34 @@ impl<'a> ScopeManager {
         // Self::traverse_scope_inner(self.scopes.iter(), f, does_not_exist_msg)
         Self::traverse_scope_inner(self.scopes.iter(), f, does_not_exist_msg)
     }
+    fn traverse_scopes_check<F: Fn(&'a Scope) -> bool>(&'a self, f: F) -> bool {
+        self.traverse_scopes(|s| Some(f(s)), String::new())
+            .unwrap_or(false)
+    }
 
-    pub fn add_var() {}
+    pub fn has_identifier(&self, name: &str) -> bool {
+        self.traverse_scopes_check(|s| {
+            s.groups.contains_key(&GroupId::new(name))
+                || s.classes.contains_key(name)
+                || s.functions.contains_key(name)
+        })
+    }
+
+    pub fn add_var(&mut self, name: String, var: Variable) -> Result<(), RuntimeError> {
+        if self.traverse_scopes_check(|s| {
+            s.static_variables.contains_key(&name) || s.variables.contains_key(&name)
+        }) {
+            // warn!("{:?}",self.scopes);
+            return Err(RuntimeError::AlreadyExists(format!("variable {name}")));
+        }
+
+        if var.attributes.is_static() {
+            self.get_current_scope_mut().static_variables.insert(name, var);
+        } else {
+            self.get_current_scope_mut().variables.insert(name, var);
+        }
+        Ok(())
+    }
 
     pub fn get_var(&'a self, var_name: &str) -> Result<&'a Variable, RuntimeError> {
         self.traverse_scopes(
@@ -1328,7 +1238,7 @@ impl<'a> ScopeManager {
         )
     }
     pub fn get_group(&'a self, id: &GroupId) -> Result<&'a Group, RuntimeError> {
-        self.traverse_scopes(|scope| scope.groups.get(&id), format!("group id {id:?}"))
+        self.traverse_scopes(|scope| scope.groups.get(id), format!("group id {id:?}"))
     }
     pub fn has_group(&self, id: &GroupId) -> bool {
         self.get_group(id).is_ok()
@@ -1345,14 +1255,41 @@ impl<'a> ScopeManager {
             format!("function {func_name}"),
         )
     }
-    pub fn get_class(&'a self, class_name: &str) -> Result<Class, RuntimeError> {
+    pub fn get_class_with_name(
+        &'a self,
+        class_name: &str,
+    ) -> Result<&'a RuntimeClass, RuntimeError> {
         self.traverse_scopes(
-            |scope| scope.classes.get(class_name).cloned(),
+            |scope| scope.classes.get(class_name),
             format!("class {class_name}"),
         )
     }
+    pub fn add_group(&mut self,group:Group)->Result<(), RuntimeError>{
+        if self.has_identifier(&group.name) {
+            return Err(RuntimeError::AlreadyExists(format!(
+                "cannot add group name taken \"{}\"",group.name
+            )));
+        }
+        self.get_current_scope_mut().groups.insert(GroupId(group.name.clone()), group);
+        Ok(())
+    }
+    pub fn add_func(&mut self,func:NonNativeFunction)->Result<(), RuntimeError>{
+                if self.has_identifier(func.name()) {
+            return Err(RuntimeError::AlreadyExists(format!(
+                "funtion {}",
+                func.name()
+            )));
+        }
+
+        self.get_current_scope_mut().functions
+            .insert(func.name().to_owned(), Function::NonNative(func));
+        Ok(())
+    }
+
+    // pub fn get_class_with_id(&self,class_id:&ClassId)->Re
+
     #[cfg(test)]
-    pub fn with_var<T>(&self,name:&str,f:impl FnOnce(&Variable)->T)->Option<T>{
+    pub fn with_var<T>(&self, name: &str, f: impl FnOnce(&Variable) -> T) -> Option<T> {
         Some(f(self.get_var(name).ok()?))
     }
 }
@@ -1366,7 +1303,6 @@ impl<'a> ScopeManager {
 //     };
 // }
 // add_method!(hi);
-
 
 // pub fn make_module(name: &str) -> Result<Scope, RuntimeError> {
 //     fn parse_file(path: &Path) -> Result<Scope, RuntimeError> {
@@ -1454,17 +1390,22 @@ impl Variable {
         let attrs = VariableAttributes::default();
         Self::with_attributes(value, ty, attrs)
     }
+    //makes a varibale without checking type
+    pub fn new_unchecked(value: Value, ty: RuntimeType, attributes: VariableAttributes) -> Self {
+        Self {
+            value,
+            variable_type: ty,
+            attributes,
+        }
+    }
+
     pub fn with_attributes(
         value: Value,
         ty: RuntimeType,
         attributes: VariableAttributes,
     ) -> Result<Self, RuntimeError> {
         let value = Self::value_is_valid(&ty, value)?;
-        Ok(Self {
-            value,
-            variable_type: ty,
-            attributes,
-        })
+        Ok(Self::new_unchecked(value, ty, attributes))
     }
     fn value_is_valid(variable_type: &RuntimeType, value: Value) -> Result<Value, RuntimeError> {
         if !variable_type.can_accept(&value) {
@@ -1508,8 +1449,26 @@ pub struct Group {
     function_names: HashSet<String>,
     types: HashMap<String, VariableType>,
 }
+impl Group{
+    pub fn id(&self)->GroupId{
+        GroupId(self.name.clone())
+    }
+}
+
+
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct GroupId(String);
+impl GroupId {
+    pub fn new(id: &str) -> Self {
+        Self(id.to_string())
+    }
+}
+impl std::fmt::Display for GroupId{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f,"{}",self.0)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 #[allow(dead_code)]
@@ -1517,9 +1476,10 @@ pub enum VariableType {
     String,
     Int,
     Float,
-    Object(Class),
-    Class(Class),
-    Group(Group),
+    Object(ClassId),
+    Class(ClassId),
+    //box group temp
+    Group(Box<Group>),
     Bool,
     Array,
     Any,
@@ -1527,11 +1487,11 @@ pub enum VariableType {
 impl Display for VariableType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Object(o) => write!(f, "{}", o.name()),
+            Self::Object(o) => write!(f, "{}", o),
             Self::Any => write!(f, "Any"),
             Self::Array => write!(f, "Array"),
             Self::Bool => write!(f, "bool"),
-            Self::Class(c) => write!(f, "Class<{}>", c.name()),
+            Self::Class(c) => write!(f, "Class<{}>", c),
             Self::Float => write!(f, "float"),
             Self::Int => write!(f, "int"),
             Self::String => write!(f, "String"),
@@ -1547,7 +1507,7 @@ impl VariableType {
             (Self::Bool, Value::Bool(_)) => true,
             (Self::Float, Value::Float(_)) => true,
             (Self::Int, Value::Int(_)) => true,
-            (Self::Object(s), Value::Object(c)) => *s == c.class(),
+            (Self::Object(s), Value::Object(c)) => *s == *c.class(),
             (Self::Class(c), Value::Class(o)) => c == o,
             (Self::Group(g), other) => g.types.contains_key(&other.type_string()),
             (Self::Any, Value::Null) => false,
@@ -1564,9 +1524,12 @@ impl VariableType {
             (_, v) => v,
         }
     }
-    pub fn has_method(&self, header: &FunctionHeader) -> bool {
+    pub fn has_method(&self, header: &FunctionHeader, scope_manager: &ScopeManager) -> bool {
         match self {
-            Self::Object(o) => o.has_method(header),
+            Self::Object(o) => match scope_manager.get_class_with_name(&o.to_string()) {
+                Err(_) => false,
+                Ok(v) => v.has_method(header),
+            },
             _ => false,
         }
     }

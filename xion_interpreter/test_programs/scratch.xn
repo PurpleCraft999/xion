@@ -1,5 +1,1 @@
-fn s(i:int){
-
-}
-
-print(s());
+print("n"*20);

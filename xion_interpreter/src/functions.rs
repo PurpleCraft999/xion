@@ -63,7 +63,7 @@ impl NonNativeFunction {
                 found: args.len(),
             });
         }
-        warn!("{:?}", runtime.get_current_scope());
+        // warn!("{:?}", runtime.get_current_scope());
         // let mut runtime = Runtime::with_scope_and_nodes(self.body.clone(), scope);
         runtime
             .get_scope_manager_mut()
@@ -91,13 +91,10 @@ impl NonNativeFunction {
                 }
                 Value::Null
             };
-            let var =Variable::with_attributes(value, RuntimeType { ty, nullable }, attr)?;
+            let var = Variable::with_attributes(value, RuntimeType { ty, nullable }, attr)?;
             runtime
                 .get_scope_manager_mut()
-                .add_var(
-                    name,
-                    var,
-                )
+                .add_var(name, var)
                 .expect("this is safe because these are the first vars made");
         }
 

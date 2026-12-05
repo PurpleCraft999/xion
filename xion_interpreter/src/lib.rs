@@ -3,8 +3,11 @@ pub mod class;
 pub mod functions;
 pub mod runtime;
 pub mod token;
+pub mod value;
+
 mod xion_std;
-pub use runtime::Value;
+
+pub use value::Value;
 
 use crate::ast::Ast;
 #[cfg(test)]

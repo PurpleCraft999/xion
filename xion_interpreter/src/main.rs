@@ -39,18 +39,12 @@ fn main() {
     let mut runtime = Runtime::main();
 
     debug!("{runtime:?}");
-    runtime
-        .run_inner(
-            &nodes.nodes,
-            xion_interpreter::runtime::ScopeKind::Global,
-            true,
-        )
-        .unwrap();
-    // match runtime.run(nodes) {
-    //     Ok(FunctionReturn::Value(v)) => println!("program finished with an output of {v}"),
-    //     Ok(FunctionReturn::None) => println!("program finished with no output"),
-    //     Err(e) => {
-    //         log::error!(target:"main", "{e}");
-    //     }
-    // }
+    match runtime.run_inner(
+        &nodes.nodes,
+        xion_interpreter::runtime::ScopeKind::Global,
+        true,
+    ) {
+        Ok(_) => (),
+        Err(e) => println!("interpreter error: {e}"),
+    }
 }

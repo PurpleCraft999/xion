@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use log::warn;
 
 use crate::{
@@ -9,7 +11,7 @@ use crate::{
 #[derive(Debug, Clone)]
 pub enum Function {
     NonNative(NonNativeFunction),
-    Native(std::sync::Arc<dyn NativeFunction>),
+    Native(Rc<dyn NativeFunction>),
 }
 impl Function {
     pub fn call(&self, args: Vec<Value>, scope: &mut Runtime) -> crate::runtime::RuntimeReturn {

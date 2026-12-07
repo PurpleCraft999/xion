@@ -4,7 +4,7 @@ use log::{debug, error};
 use xion_interpreter::runtime::Runtime;
 
 fn main() {
-    log::set_max_level(log::LevelFilter::Debug);
+    log::set_max_level(log::LevelFilter::Warn);
     log::set_boxed_logger(Box::new(simple_logger::SimpleLogger::new()))
         .expect("only returns error when the logger is already set");
 
@@ -36,7 +36,7 @@ fn main() {
     };
     debug!("running main");
 
-    let mut runtime = Runtime::main();
+    let mut runtime = Runtime::main().unwrap();
 
     debug!("{runtime:?}");
     match runtime.run_inner(

@@ -1,8 +1,10 @@
-use std::collections::{HashMap, HashSet};
+use std::cell::RefCell;
+use std::collections::{HashMap};
 use std::error::Error;
 use std::fmt::{Debug, Display};
+use std::hash::{Hash, Hasher};
 use std::ops::Deref;
-use std::sync::Arc;
+use std::rc::Rc;
 
 use log::debug;
 
@@ -19,49 +21,18 @@ pub type RuntimeReturn = Result<Option<Value>, RuntimeError>;
 #[derive(Debug)]
 pub struct Runtime {
     scope_manager: ScopeManager,
-    // return_value: Option<FunctionReturn>,
 }
 impl Runtime {
-    pub fn main() -> Self {
+    pub fn main() -> Result<Self,RuntimeError> {
+        // use crate::xion_std::Std;
         let mut scope_manager = ScopeManager::new();
-        {
-            #[derive(Debug)]
-            struct Print;
-            impl NativeFunction for Print {
-                fn call(&self, args: Vec<Value>) -> Result<Option<Value>, RuntimeError> {
-                    print!(
-                        "{}{}",
-                        args[0],
-                        args.get(1).get_or_insert(&Value::String("\n".to_string()))
-                    );
+        crate::xion_std::add_std_lib(&mut scope_manager, "lang")?;
 
-                    Ok(None)
-                }
-            }
-
-            scope_manager
-                .get_current_scope_mut()
-                .add_native_function("print", Arc::new(Print))
-                .expect("no errors added print");
-        }
-        // if let Err(e) = scope.add_module("lang") {
-        //     error!("error adding lang module: {e}");
-        //     return Err("could not add the lang module to startup".to_string());
-        // }
-        // Ok(Self::with_scope_and_nodes(nodes, scope))
-        Self {
-            // nodes,
+        Ok(Self {
             scope_manager,
-            // return_value: None,
-        }
+        })
     }
-    // pub fn with_scope_and_nodes(nodes: Vec<Node>, current_scope: Scope) -> Self {
-    //     Self {
-    //         nodes,
-    //         current_scope,
-    //         return_value: None,
-    //     }
-    // }
+
 
     pub fn get_current_scope_mut(&mut self) -> &mut Scope {
         self.scope_manager.get_current_scope_mut()
@@ -89,7 +60,7 @@ impl Runtime {
                 let ty = self.parse_type(var_type.ty.as_deref())?;
 
                 let value = self.eval(*value)?.ok_or(RuntimeError::RequireValue)?;
-
+                
                 let var = Variable::with_attributes(
                     value,
                     RuntimeType {
@@ -197,10 +168,17 @@ impl Runtime {
                 let args = self.eval_list(args)?;
                 // self.scope_manager.get_var(&var_name)
 
-                let mut value = self.get_scope_manager_mut().get_var(&var_name)?.get_value().clone();
-                let res =value.invoke_method(&method_name, args, self);
+                let mut value = self
+                    .get_scope_manager_mut()
+                    .get_var(&var_name)?
+                    .get_value()
+                    .clone();
+                let res = value.invoke_method(&method_name, args, self);
                 // we just took the value from here so its safe to assign it here again
-                *self.get_scope_manager_mut().get_var_mut(&var_name)?.get_value_mut()=value;
+                *self
+                    .get_scope_manager_mut()
+                    .get_var_mut(&var_name)?
+                    .get_value_mut() = value;
 
                 res
             }
@@ -313,7 +291,6 @@ impl Runtime {
                 name: class_name,
                 body,
             } => {
-
                 let (static_fields, body): (Vec<Node>, Vec<Node>) = body.iter().cloned().partition(
                     |t| matches!(t,Node::VarDeclare { attributes,.. } if attributes.is_static()),
                 );
@@ -344,7 +321,7 @@ impl Runtime {
                 Ok(())
             }
             Node::CreateGroup { name, body } => {
-                let mut function_names = HashSet::new();
+                let mut function_names = HashMap::new();
                 let mut types: HashMap<String, VariableType> = HashMap::new();
                 for item in body {
                     match item {
@@ -360,29 +337,69 @@ impl Runtime {
                                 }
                             }
 
-                            function_names.insert(header.name);
+                            function_names.insert(header.name.clone(),header);
                         }
                         VarRef(ty) => {
+                            if !function_names.is_empty() {
+                                return Err(RuntimeError::GroupErrDefineTypeAfterFunctions);
+                            }
+
                             let var_ty: VariableType = self.parse_type(Some(&ty))?;
 
                             types.insert(ty, var_ty);
                         }
                         NewLine => (),
-                        n => panic!("temp group making panic:{n:?}"),
+                        n => {
+                            return Err(RuntimeError::Other(format!(
+                                "node {n:?} was found in a group"
+                            )));
+                        }
                     }
                 }
 
                 self.get_scope_manager_mut().add_group(Group {
+                    types: GroupTypeHolder {
+                        types: Rc::new(RefCell::new(types)),
+                        id: GroupId::new(&name),
+                    },
                     name,
-                    function_names,
-                    types,
+                    functions: function_names,
                 })?;
 
                 Ok(())
             }
-            ExtendGroup { .. } => {
-                // self.get_current_scope().g
-                println!("extend group");
+            ExtendGroup { name, body } => {
+                let mut tys = Vec::new();
+
+
+                //collects all vars
+                for node in body {
+                    match node {
+                        VarRef(s) => {
+                            let ty = self.parse_type(Some(&s))?;
+                            tys.push((s,ty));
+                        }
+                        _ => (),
+                    }
+                }
+                let group = self
+                    .get_scope_manager_mut()
+                    .get_group_mut(&GroupId::new(&name))?;
+
+                let funcs = group.functions.iter().map(|(_,f)|f).cloned().collect::<Vec<_>>();
+                let mut valid_tys = Vec::new();
+                for (s,ty) in tys{
+                    if funcs.iter().all(|fh|ty.has_method(fh, self.get_scope_manager())){
+                        valid_tys.push((s,ty));
+                    }
+                }
+
+                for (s,ty) in valid_tys{
+                    self
+                    .get_scope_manager_mut()
+                    .get_group_mut(&GroupId::new(&name))?.types.types.borrow_mut().insert(s, ty);
+                }
+
 
                 Ok(())
             }
@@ -393,6 +410,9 @@ impl Runtime {
             //     .map_err(|e| Other(format!("import error: {e}"))),
             _ => Ok(()),
         }
+        // fn types(){
+
+        // }
     }
     pub fn define_class(
         &mut self,
@@ -482,15 +502,16 @@ impl Runtime {
                 "Any" => VariableType::Any,
                 "Class" => VariableType::Class(self.scope_manager.get_class_with_name(ty)?.id()),
                 group
-                    if let group = GroupId(group.to_string())
+                    if let group = GroupId::new(group)
                         && self.scope_manager.has_group(&group) =>
                 {
-                    VariableType::Group(Box::new(
+                    VariableType::Group(
                         self.scope_manager
                             .get_group(&group)
                             .expect("the group was just checked to exist")
+                            .types
                             .clone(),
-                    ))
+                    )
                 }
                 _ => VariableType::Object(self.scope_manager.get_class_with_name(ty)?.id()),
             }
@@ -499,7 +520,6 @@ impl Runtime {
         };
         Ok(ty)
     }
-
 
     fn eval_list(&mut self, vec: Vec<Node>) -> Result<Vec<Value>, RuntimeError> {
         let mut arguments = Vec::new();
@@ -522,7 +542,6 @@ impl Runtime {
         }
         Ok(None)
     }
-
 
     pub fn run(&mut self, nodes: &[Node]) -> Result<Scope, RuntimeError> {
         self.run_inner(nodes, ScopeKind::Block, false)
@@ -575,8 +594,6 @@ pub trait ToVariable {
     fn to_variable(self) -> Variable;
 }
 
-
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum MathError {
     InvalidTypeLeft(ValueType),
@@ -584,7 +601,6 @@ pub enum MathError {
     UnexpectedNegativeInt,
     DivisionByZero,
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScopeKind {
@@ -624,13 +640,13 @@ impl Scope {
     pub fn is_global_name(&self, name: &str) -> bool {
         self.classes.contains_key(name)
             || self.functions.contains_key(name)
-            || self.groups.contains_key(&GroupId(name.to_string()))
+            || self.groups.contains_key(&GroupId::new(name))
     }
     //this is kept temperarly
     pub fn add_native_function(
         &mut self,
         name: &str,
-        func: Arc<dyn NativeFunction>,
+        func: Rc<dyn NativeFunction>,
     ) -> Result<(), RuntimeError> {
         if self.is_global_name(name) {
             Err(RuntimeError::AlreadyExists(format!(
@@ -665,6 +681,9 @@ impl<'a> ScopeManager {
     }
     pub fn get_global_scope(&self) -> &Scope {
         &self.scopes[0]
+    }
+    pub fn get_global_scope_mut(&mut self)->&mut Scope{
+        &mut self.scopes[0]
     }
 
     pub fn set_return_value(&mut self, value: FunctionReturn) {
@@ -776,6 +795,9 @@ impl<'a> ScopeManager {
     pub fn get_group(&'a self, id: &GroupId) -> Result<&'a Group, RuntimeError> {
         self.traverse_scopes(|scope| scope.groups.get(id), format!("group id {id:?}"))
     }
+    pub fn get_group_mut(&'a mut self, id: &GroupId) -> Result<&'a mut Group, RuntimeError> {
+        self.traverse_scopes_mut(|scope| scope.groups.get_mut(id), format!("group id {id:?}"))
+    }
     pub fn has_group(&self, id: &GroupId) -> bool {
         self.get_group(id).is_ok()
     }
@@ -809,7 +831,7 @@ impl<'a> ScopeManager {
         }
         self.get_current_scope_mut()
             .groups
-            .insert(GroupId(group.name.clone()), group);
+            .insert(GroupId::new(&group.name), group);
         Ok(())
     }
     pub fn add_func(&mut self, func: NonNativeFunction) -> Result<(), RuntimeError> {
@@ -900,27 +922,45 @@ impl PartialEq for Variable {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
     name: String,
-    pub(crate) function_names: HashSet<String>,
-    types: HashMap<String, VariableType>,
+    pub(crate) functions: HashMap<String,FunctionHeader>,
+    types: GroupTypeHolder,
 }
 impl Group {
     pub fn id(&self) -> GroupId {
-        GroupId(self.name.clone())
+        GroupId::new(&self.name)
     }
     pub fn name(&self) -> &str {
         &self.name
     }
 }
+#[derive(Debug, PartialEq, Clone)]
+pub struct GroupTypeHolder {
+    id: GroupId,
+    types: Rc<RefCell<HashMap<String, VariableType>>>,
+}
+// impl Hash for GroupTypeHolder {
+//     fn hash<H: Hasher>(&self, state: &mut H) {
+//         self.id.hash(state);
+//     }
+// }
+
+impl GroupTypeHolder {
+    pub fn has_type(&self, ty: &str) -> bool {
+        self.types.borrow().contains_key(ty)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct GroupId(String);
+pub struct GroupId(u64);
 impl GroupId {
     pub fn new(id: &str) -> Self {
-        Self(id.to_string())
+        let mut hash = std::hash::DefaultHasher::new();
+        id.hash(&mut hash);
+        Self(hash.finish())
     }
-    pub fn id(&self) -> &str {
-        &self.0
-    }
+    // pub fn id(&self) -> &str {
+    //     &self.0
+    // }
 }
 impl std::fmt::Display for GroupId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -936,8 +976,7 @@ pub enum VariableType {
     Float,
     Object(ClassId),
     Class(ClassId),
-    //box group temp
-    Group(Box<Group>),
+    Group(GroupTypeHolder),
     Bool,
     Array,
     Any,
@@ -953,7 +992,7 @@ impl Display for VariableType {
             Self::Float => write!(f, "float"),
             Self::Int => write!(f, "int"),
             Self::String => write!(f, "String"),
-            Self::Group(g) => write!(f, "Item of Group {}", g.name),
+            Self::Group(g) => write!(f, "Item of Group {}", g.id),
         }
     }
 }
@@ -967,7 +1006,7 @@ impl VariableType {
             (Self::Int, Value::Int(_)) => true,
             (Self::Object(s), Value::Object(c)) => *s == *c.class(),
             (Self::Class(c), Value::Class(o)) => c == o,
-            (Self::Group(g), other) => g.types.contains_key(&other.type_string()),
+            (Self::Group(g), other) => g.has_type(&other.type_string()),
             (Self::Any, Value::Null) => false,
             (Self::Any, _) => true,
             _ => false,
@@ -976,8 +1015,8 @@ impl VariableType {
     pub fn convert_value(&self, value: Value) -> Value {
         match (self, value) {
             (Self::Float, Value::Int(i)) => Value::Float(i as f64),
-            (Self::Group(g), value) if g.types.contains_key(&value.type_string()) => {
-                Value::Group(GroupId(g.name.to_string()), Box::new(value))
+            (Self::Group(g), value) if g.has_type(&value.type_string()) => {
+                Value::Group(g.id.clone(), Box::new(value))
             }
             (_, v) => v,
         }
@@ -1023,6 +1062,7 @@ pub enum RuntimeError {
         expected: usize,
         found: usize,
     },
+    GroupErrDefineTypeAfterFunctions,
     IoError(RuntimeIoError),
 }
 #[derive(Debug)]
@@ -1085,6 +1125,9 @@ impl Display for RuntimeError {
                 },
                 expected_value.ty,
             ),
+            RuntimeError::GroupErrDefineTypeAfterFunctions => {
+                write!(f, "a type was defined after a function in a group")
+            }
             RuntimeError::IoError(e) => write!(f, "interpreter ran into an io error {e:?}"),
         }
     }

@@ -1,10 +1,10 @@
-use crate::{ast::{AstType, VariableAttributes}};
+use crate::ast::{AstType, VariableAttributes};
 
 use super::*;
 
 fn run(nodes: Vec<Node>) -> (RuntimeReturn, Runtime) {
     crate::test_log::init_logger();
-    let mut run = Runtime::main();
+    let mut run = Runtime::main().unwrap();
     let err = run.run_inner(&nodes, ScopeKind::Block, true);
 
     (
@@ -366,7 +366,7 @@ fn test_field_reassignment() {
 fn test_method_call() {
     let r = run!(parse:"class T{fn hello(){return 1;}} let x = T();  return x.hello(); ");
 
-    assert_eq!(Ok(Some(Value::Int(1))),r);
+    assert_eq!(Ok(Some(Value::Int(1))), r);
 }
 
 #[test]
@@ -571,6 +571,26 @@ fn optinal_function_var() {
         run
     )
 }
+#[test]
+fn test_group_var_assign() {
+    let r = run!(parse:"group X{int;String;} let a:X = 0; a=\"hello\"; ");
+    assert!(r.is_ok())
+}
+
+
+
+#[test]
+fn test_group_extend() {
+    let r =
+        run!(parse:"group X{int;String;} extend group X{bool;}  let a:X = 0; a=\"hello\"; a=true;");
+    assert!(r.is_ok())
+}
+#[test]
+fn test_group_var_assign_type_not_in_group(){
+    let r = run!(parse:"group X{int;String;} let a:X = true;");
+    assert!(r.is_err())
+}
+
 
 #[test]
 fn string_multiply() {

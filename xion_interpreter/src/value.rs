@@ -182,25 +182,25 @@ impl Value {
         match self {
             Value::Object(obj) => obj.invoke_method(method_name, args, scope),
             // Value::String(str) => {
-            //     let args = {
-            //         let mut base = vec![Value::from(str.clone())];
-            //         base.extend(args);
-            //         base
-            //     };
-            //     use xion_std::string::*;
-            //     match method_name {
-            //         "len" => LenFn.call(args),
-            //         _ => Err(RuntimeError::DoesNotExist(format!(
-            //             "method {method_name} does not exist for string"
-            //         ))),
-            //     }
+                // let args = {
+                //     let mut base = vec![Value::from(str.clone())];
+                //     base.extend(args);
+                //     base
+                // };
+                // use xion_std::string::*;
+                // match method_name {
+                //     "len" => LenFn.call(args),
+                //     _ => Err(RuntimeError::DoesNotExist(format!(
+                //         "method {method_name} does not exist for string"
+                //     ))),
+                // }
             // }
             Value::Group(g, v) => {
                 let group = scope
                     .get_scope_manager()
                     .get_group(g)
                     .expect("the group must exist");
-                if group.function_names.contains(method_name) {
+                if group.functions.contains_key(method_name) {
                     v.invoke_method(method_name, args, scope)
                 } else {
                     Err(RuntimeError::DoesNotExist(format!(
@@ -281,7 +281,7 @@ impl std::fmt::Display for Value {
             Self::Float(f) => f.to_string(),
             Self::Class(c) => format!("{c:?}"),
             Self::Null => "null".to_string(),
-            Self::Group(g, _) => format!("Group {} item", g.id()),
+            Self::Group(_, v) => format!("{v}"),
         };
         write!(f, "{string_value}")
     }

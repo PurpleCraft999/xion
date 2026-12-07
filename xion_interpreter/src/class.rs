@@ -5,12 +5,11 @@ use crate::runtime::Runtime;
 use crate::{
     Value,
     functions::{Function, FunctionHeader},
-    runtime::{RuntimeError, RuntimeReturn, Scope, Variable},
+    runtime::{RuntimeError, RuntimeReturn, Variable},
 };
 use std::collections::{HashMap, HashSet};
 use std::fmt::{Debug, Display};
 use std::hash::Hash;
-use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone)]
 pub struct RuntimeClass {
@@ -76,7 +75,7 @@ impl RuntimeClass {
     // }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq,Hash,PartialOrd, Ord)]
 pub struct ClassId(#[cfg(test)] pub String, #[cfg(not(test))] String);
 
 impl std::fmt::Display for ClassId {
@@ -307,39 +306,5 @@ impl<T: Into<Value> + Debug + Clone> Static<T> {
             },
             VariableAttributes::attr_static(),
         )
-    }
-}
-
-pub trait NativeClassInstance: Debug + Send + Sync {
-    fn call_method(&mut self, name: &str, args: Vec<Value>) -> RuntimeReturn;
-    fn get_field(&self, name: &str) -> Option<Variable>;
-    fn class(&self) -> Arc<dyn NativeClass>;
-    #[allow(clippy::type_complexity)]
-    fn get_field_mut(
-        &mut self,
-        name: &str,
-        f: Box<dyn FnOnce(&mut Variable) -> Result<(), RuntimeError>>,
-    ) -> Result<(), RuntimeError>;
-}
-impl PartialEq for dyn NativeClassInstance {
-    fn eq(&self, other: &Self) -> bool {
-        //TODO make this check fields
-        self.class() == other.class()
-    }
-}
-
-pub trait NativeClass: Debug + Send + Sync {
-    fn instantiate(
-        &self,
-        this: Arc<dyn NativeClass>,
-        values: Vec<crate::ast::Node>,
-        scope: Scope,
-    ) -> Result<Arc<Mutex<dyn NativeClassInstance>>, RuntimeError>;
-    fn name(&self) -> &str;
-    fn get_static_field(&self, name: &str) -> Option<Variable>;
-}
-impl PartialEq for dyn NativeClass {
-    fn eq(&self, other: &Self) -> bool {
-        self.name() == other.name()
     }
 }

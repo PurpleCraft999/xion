@@ -64,20 +64,20 @@ pub fn lib(_attr: TokenStream, stream: TokenStream) -> TokenStream {
     }
     let (_, content) = stream.content.as_mut().expect("must have body");
     content.push(Item::Use(parse_quote!(
-        use std::sync::Arc;
+        use std::rc::Rc;
     )));
     content.push(Item::Use(parse_quote!(
         use crate::{
             functions::NativeFunction,
-            class::{NativeClass, NativeClassInstance, Static},
+            // class::{NativeClass, NativeClassInstance, Static},
             ast::VariableAttributes,
-            runtime::{FromValue, RuntimeError, Variable, ToVariable, VariableType, RuntimeType},
-            Value,
+            runtime::{RuntimeError, Variable, ToVariable, VariableType, RuntimeType},
+            value::{FromValue,Value},
         };
     )));
     content.push(Item::Use(parse_quote!(
         use xion_interpreter_proc_macros::{
-            native_function, NativeClass, NativeClassInstance, instance_method,
+            native_function, instance_method,
         };
     )));
 
@@ -91,11 +91,11 @@ pub fn lib(_attr: TokenStream, stream: TokenStream) -> TokenStream {
             })
             .collect();
         let functions = functions.iter().map(|(a, b)| {
-            quote! { (#a.to_string(), Arc::new(#b) as Arc<dyn NativeFunction>) }
+            quote! { (#a.to_string(), Rc::new(#b) as Rc<dyn NativeFunction>) }
         });
 
         let get_fn: ItemFn = parse_quote! {
-            pub fn get_std_lib_fn()->Vec<(String,Arc<dyn NativeFunction>)>{
+            pub fn get_std_lib_fn()->Vec<(String,Rc<dyn NativeFunction>)>{
                 Vec::from([#(#functions),*])
             }
         };
@@ -103,20 +103,20 @@ pub fn lib(_attr: TokenStream, stream: TokenStream) -> TokenStream {
     }
 
     {
-        let classes = classes.iter().map(|c| {
-            // let name = c.to_string();
+        // let classes = classes.iter().map(|c| {
+        //     // let name = c.to_string();
 
-            quote! {Arc::new(#c::__class_new_inner()) as Arc<dyn NativeClass>}
-        });
+        //     quote! {Arc::new(#c::__class_new_inner()) as Arc<dyn NativeClass>}
+        // });
 
-        let get_class_func: ItemFn = parse_quote! {
-            pub fn get_std_lib_classes()->Vec<Arc<dyn NativeClass>>{
+        // let get_class_func: ItemFn = parse_quote! {
+        //     pub fn get_std_lib_classes()->Vec<Arc<dyn NativeClass>>{
 
-                Vec::from([#(#classes),*])
+        //         Vec::from([#(#classes),*])
 
-            }
-        };
-        content.push(Item::Fn(get_class_func));
+        //     }
+        // };
+        // content.push(Item::Fn(get_class_func));
     }
 
     quote! {#stream}.into()
@@ -411,125 +411,125 @@ fn capitalize_first_letter(mut name: String) -> String {
     name
 }
 
-#[proc_macro_derive(NativeClass, attributes(value))]
-pub fn native_class(stream: TokenStream) -> TokenStream {
-    let class = parse_macro_input!(stream as ItemStruct);
-    let class_name = class.ident.clone();
-    let class_name_str = class_name.to_string();
-    let mut fields = Vec::new();
-    let mut static_fields = Vec::new();
-    for field in class.fields.iter() {
-        if let Some(id) = &field.ident
-            && let Some(at) = field.attrs.iter().find(|a| a.path().is_ident("value"))
-            && let Ok(meta) = at.meta.require_name_value()
-        {
-            let value = meta.value.clone();
-            if let Some(ty) = get_inner_type(&field.ty, "Static") {
-                static_fields.push((id.clone(), ty, value));
-            } else {
-                fields.push((id.clone(), field.ty.clone(), value));
-            }
-        }
-    }
-    let obj_struct_name = format_ident!("{class_name}Instance");
+// #[proc_macro_derive(NativeClass, attributes(value))]
+// pub fn native_class(stream: TokenStream) -> TokenStream {
+//     let class = parse_macro_input!(stream as ItemStruct);
+//     let class_name = class.ident.clone();
+//     let class_name_str = class_name.to_string();
+//     let mut fields = Vec::new();
+//     let mut static_fields = Vec::new();
+//     for field in class.fields.iter() {
+//         if let Some(id) = &field.ident
+//             && let Some(at) = field.attrs.iter().find(|a| a.path().is_ident("value"))
+//             && let Ok(meta) = at.meta.require_name_value()
+//         {
+//             let value = meta.value.clone();
+//             if let Some(ty) = get_inner_type(&field.ty, "Static") {
+//                 static_fields.push((id.clone(), ty, value));
+//             } else {
+//                 fields.push((id.clone(), field.ty.clone(), value));
+//             }
+//         }
+//     }
+//     let obj_struct_name = format_ident!("{class_name}Instance");
 
-    let obj_fields = fields
-        .iter()
-        .map(|(name, ty, _)| quote! {#name:#ty})
-        .collect::<Vec<_>>();
-    let obj_fields_name = fields
-        .iter()
-        .map(|(name, _, _)| quote!(#name))
-        .collect::<Vec<_>>();
-    let obj_struct: ItemStruct = parse_quote!(
-        #[derive(Debug,NativeClassInstance)]
-        pub struct #obj_struct_name{
-            #[allow(unused)]
-            #(#obj_fields),*,
-            class:Arc<dyn NativeClass>
-        }
-    );
+//     let obj_fields = fields
+//         .iter()
+//         .map(|(name, ty, _)| quote! {#name:#ty})
+//         .collect::<Vec<_>>();
+//     let obj_fields_name = fields
+//         .iter()
+//         .map(|(name, _, _)| quote!(#name))
+//         .collect::<Vec<_>>();
+//     let obj_struct: ItemStruct = parse_quote!(
+//         #[derive(Debug,NativeClassInstance)]
+//         pub struct #obj_struct_name{
+//             #[allow(unused)]
+//             #(#obj_fields),*,
+//             class:Arc<dyn NativeClass>
+//         }
+//     );
 
-    let default_field_values = fields
-        .iter()
-        .map(|(name, _, value)| quote! {let #name = #value.to_owned(); })
-        .collect::<Vec<_>>();
-    let static_class_fields = static_fields
-        .iter()
-        .map(|(name, _, expr)| {
-            quote! {#name:Static::new(#expr)}
-        })
-        .collect::<Vec<_>>();
+//     let default_field_values = fields
+//         .iter()
+//         .map(|(name, _, value)| quote! {let #name = #value.to_owned(); })
+//         .collect::<Vec<_>>();
+//     let static_class_fields = static_fields
+//         .iter()
+//         .map(|(name, _, expr)| {
+//             quote! {#name:Static::new(#expr)}
+//         })
+//         .collect::<Vec<_>>();
 
-    let static_fields_match = static_fields
-        .iter()
-        .map(|(name, _ty, _expr)| {
-            let name_str = name.to_string();
+//     let static_fields_match = static_fields
+//         .iter()
+//         .map(|(name, _ty, _expr)| {
+//             let name_str = name.to_string();
 
-            quote! {#name_str=>Some(self.#name.to_variable())}
-        })
-        .collect::<Vec<_>>();
+//             quote! {#name_str=>Some(self.#name.to_variable())}
+//         })
+//         .collect::<Vec<_>>();
 
-    let obj_create_field_values = fields
-        .iter()
-        .map(|(name, ty, _)| { let name_str = name.to_string(); quote! {let #name = #ty::from_value(vars.get(#name_str).expect(&(#name_str.to_string()+" must be present")).clone().to_value())?;}})
-        .collect::<Vec<_>>();
+//     let obj_create_field_values = fields
+//         .iter()
+//         .map(|(name, ty, _)| { let name_str = name.to_string(); quote! {let #name = #ty::from_value(vars.get(#name_str).expect(&(#name_str.to_string()+" must be present")).clone().to_value())?;}})
+//         .collect::<Vec<_>>();
 
-    let field_hashmap = fields
-        .iter()
-        .map(|(name, _, _)| {
-            let name_str = name.to_string();
-            quote! {(#name_str.to_string(),self.#name.to_owned().to_variable())}
-        })
-        .collect::<Vec<_>>();
+//     let field_hashmap = fields
+//         .iter()
+//         .map(|(name, _, _)| {
+//             let name_str = name.to_string();
+//             quote! {(#name_str.to_string(),self.#name.to_owned().to_variable())}
+//         })
+//         .collect::<Vec<_>>();
 
-    quote! {
+//     quote! {
 
-        impl #class_name{
-            const Name:&str = #class_name_str;
-            fn __class_new_inner()->Self{
-                #(#default_field_values)*
-                Self{
+//         impl #class_name{
+//             const Name:&str = #class_name_str;
+//             fn __class_new_inner()->Self{
+//                 #(#default_field_values)*
+//                 Self{
 
-                    #(#obj_fields_name),*,
-                    #(#static_class_fields),*
-                }
-            }
-        }
-        impl NativeClass for #class_name{
-            fn instantiate(
-                &self,
-                this: Arc<dyn NativeClass>,
-                values: Vec<crate::ast::Node>,
-                scope:crate::runtime::Scope,
-            ) -> Result<Arc<std::sync::Mutex<dyn NativeClassInstance>>, RuntimeError>{
+//                     #(#obj_fields_name),*,
+//                     #(#static_class_fields),*
+//                 }
+//             }
+//         }
+//         impl NativeClass for #class_name{
+//             fn instantiate(
+//                 &self,
+//                 this: Arc<dyn NativeClass>,
+//                 values: Vec<crate::ast::Node>,
+//                 scope:crate::runtime::Scope,
+//             ) -> Result<Arc<std::sync::Mutex<dyn NativeClassInstance>>, RuntimeError>{
 
-                // #(#obj_create_field_values)*
+//                 // #(#obj_create_field_values)*
 
-                let mut run = crate::class::instantiate_inner(scope,&crate::class::ClassPath::new("native".to_string(),Self::Name.to_string()),values,std::collections::HashMap::from_iter([#(#field_hashmap),*]));
-                let _ = run.run()?;
-                let vars = &run.get_current_scope().variables;
-                #(#obj_create_field_values)*
-                Ok(Arc::new(std::sync::Mutex::new(#obj_struct_name{#(#obj_fields_name),*,class:this })) as Arc<std::sync::Mutex<dyn NativeClassInstance>>)
+//                 let mut run = crate::class::instantiate_inner(scope,&crate::class::ClassPath::new("native".to_string(),Self::Name.to_string()),values,std::collections::HashMap::from_iter([#(#field_hashmap),*]));
+//                 let _ = run.run()?;
+//                 let vars = &run.get_current_scope().variables;
+//                 #(#obj_create_field_values)*
+//                 Ok(Arc::new(std::sync::Mutex::new(#obj_struct_name{#(#obj_fields_name),*,class:this })) as Arc<std::sync::Mutex<dyn NativeClassInstance>>)
 
-            }
-            fn name(&self)->&str{
-                Self::Name
-            }
-            fn get_static_field(&self,name:&str)->Option<Variable>{
-                match name{
+//             }
+//             fn name(&self)->&str{
+//                 Self::Name
+//             }
+//             fn get_static_field(&self,name:&str)->Option<Variable>{
+//                 match name{
 
-                    #(#static_fields_match),*,
-                    _=>None
-                }
-            }
+//                     #(#static_fields_match),*,
+//                     _=>None
+//                 }
+//             }
 
-        }
-        #obj_struct
-    }.into()
+//         }
+//         #obj_struct
+//     }.into()
 
-    // quote! {#class}.into()
-}
+//     // quote! {#class}.into()
+// }
 
 fn name_to_var_type(name: &str) -> Option<Ident> {
     let n = match name {

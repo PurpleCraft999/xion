@@ -256,10 +256,4 @@ impl<'a> ScopeManager {
             .insert(func.name().to_owned(), Function::NonNative(func));
         Ok(())
     }
-
-    // pub fn get_class_with_id(&self,class_id:&ClassId)->Re
-    #[cfg(test)]
-    pub fn with_var<T>(&self, name: &str, f: impl FnOnce(&Variable) -> T) -> Option<T> {
-        Some(f(self.get_var(name).ok()?))
-    }
 }

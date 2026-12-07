@@ -57,24 +57,6 @@ impl RuntimeClass {
         };
         meth.has_header(header)
     }
-
-    // pub fn instantiate(
-    //     &self,
-    //     arguments: Vec<crate::ast::Node>,
-    //     runtime:&mut Runtime
-    // ) -> Result<RuntimeClassInstance, RuntimeError> {
-    //     let mut instance = RuntimeClassInstance {
-    //         class:ClassId(self.name().to_string()),
-    //         fields: self.fields.clone(),
-    //     };
-    //     log::debug!("instantiating class {self:?}");
-    //     let nodes =
-    //         constructer(runtime.get_scope_manager_mut(), &self.class_path, arguments, self.fields.clone());
-    //     // runtime.run()?;
-    //         runtime.run(&nodes)?;
-    //     instance.set_fields(runtime.get_current_scope().variables.clone());
-    //     Ok(instance)
-    // }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]

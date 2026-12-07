@@ -214,14 +214,15 @@ fn test_function_call_with_parameters() {
     let runtime = run!(parse:"fn add_one(i:int){return i+1;} let res=add_one(0);  "; Runtime);
     let scope = runtime.get_scope_manager();
 
-    assert!(
-        scope
-            .with_var("res", |var| {
-                assert_eq!(*var.get_value(), Value::Int(1));
-            })
-            .is_some(),
-        "variable res should equal 1"
-    );
+    // assert!(
+    //     scope
+    //         .with_var("res", |var| {
+    //             assert_eq!(*var.get_value(), Value::Int(1));
+    //         })
+    //         .is_some(),
+    //     "variable res should equal 1"
+    // );
+    assert_eq!(scope.get_var("res").unwrap().get_value(), &Value::Int(1))
 }
 
 #[test]
@@ -280,19 +281,28 @@ fn test_constructor_var_assigned_to_field() {
     let runtime = run!(nodes; Runtime);
     let scope = runtime.get_scope_manager();
 
-    assert!(
+    // assert!(
+    //     scope
+    //         .with_var("obj", |var| {
+    //             if let Value::Object(obj) = var.get_value() {
+    //                 let field = obj.get_field("val").expect("field val should exist");
+    //                 assert_eq!(*field.get_value(), Value::Int(77));
+    //             } else {
+    //                 panic!("Expected Value::Object");
+    //             }
+    //         })
+    //         .is_some(),
+    //     "instance obj should have field val set to 77"
+    // );
+    assert_eq!(
         scope
-            .with_var("obj", |var| {
-                if let Value::Object(obj) = var.get_value() {
-                    let field = obj.get_field("val").expect("field val should exist");
-                    assert_eq!(*field.get_value(), Value::Int(77));
-                } else {
-                    panic!("Expected Value::Object");
-                }
-            })
-            .is_some(),
-        "instance obj should have field val set to 77"
-    );
+            .get_var("obj")
+            .unwrap()
+            .get_value()
+            .get_field("val", scope)
+            .unwrap(),
+        Value::Int(77)
+    )
 }
 
 #[test]
@@ -348,21 +358,30 @@ fn test_field_reassignment() {
     let runtime = run!(nodes; Runtime);
     let scope = runtime.get_scope_manager();
 
-    assert!(
+    // assert!(
+    //     scope
+    //         .with_var("acc", |var| {
+    //             if let Value::Object(obj) = var.get_value() {
+    //                 let balance_field = obj
+    //                     .get_field("balance")
+    //                     .expect("balance field should exist");
+    //                 assert_eq!(*balance_field.get_value(), Value::Int(150));
+    //             } else {
+    //                 panic!("Expected Value::Object");
+    //             }
+    //         })
+    //         .is_some(),
+    //     "acc balance should be updated to 150 via field reassignment"
+    // );
+    assert_eq!(
         scope
-            .with_var("acc", |var| {
-                if let Value::Object(obj) = var.get_value() {
-                    let balance_field = obj
-                        .get_field("balance")
-                        .expect("balance field should exist");
-                    assert_eq!(*balance_field.get_value(), Value::Int(150));
-                } else {
-                    panic!("Expected Value::Object");
-                }
-            })
-            .is_some(),
-        "acc balance should be updated to 150 via field reassignment"
-    );
+            .get_var("acc")
+            .unwrap()
+            .get_value()
+            .get_field("balance", scope)
+            .unwrap(),
+        Value::Int(150)
+    )
 }
 
 #[test]

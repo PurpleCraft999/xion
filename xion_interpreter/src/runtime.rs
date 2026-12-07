@@ -580,8 +580,6 @@ impl RuntimeType {
     }
 }
 
-
-
 #[derive(Debug, PartialEq)]
 pub enum RuntimeError {
     DoesNotExist(String),

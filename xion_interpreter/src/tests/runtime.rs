@@ -123,7 +123,10 @@ fn test_math_operations() {
     let runtime = run!(nodes;Runtime);
 
     let scope = runtime.get_scope_manager();
-    assert_eq!(scope.get_var("result").unwrap().value, Value::Int(28))
+    assert_eq!(
+        scope.get_var("result").unwrap().get_value(),
+        &Value::Int(28)
+    )
 }
 
 #[test]
@@ -301,7 +304,7 @@ fn test_constructor_var_assigned_to_field_shared_name() {
             .get_scope_manager()
             .get_var("y")
             .unwrap()
-            .value
+            .get_value()
             .get_field("x", runtime.get_scope_manager())
             .unwrap()
             == Value::Int(5)
@@ -471,9 +474,9 @@ fn test_class_static_var_access() {
 
 #[test]
 fn use_constructor_in_class_body() {
+    use crate::class::ClassId;
     let mut run = run!(parse:"class TestTest{ let static test = TestTest();}  let s = TestTest.test; ";Runtime);
-    let obj =
-        crate::class::instantiate(&ClassId("TestTest".to_string()), Vec::new(), &mut run).unwrap();
+    let obj = crate::class::instantiate(&ClassId::new("TestTest"), Vec::new(), &mut run).unwrap();
     assert!(*run.get_scope_manager().get_var("s").unwrap().get_value() == Value::Object(obj));
 }
 
@@ -577,8 +580,6 @@ fn test_group_var_assign() {
     assert!(r.is_ok())
 }
 
-
-
 #[test]
 fn test_group_extend() {
     let r =
@@ -586,11 +587,10 @@ fn test_group_extend() {
     assert!(r.is_ok())
 }
 #[test]
-fn test_group_var_assign_type_not_in_group(){
+fn test_group_var_assign_type_not_in_group() {
     let r = run!(parse:"group X{int;String;} let a:X = true;");
     assert!(r.is_err())
 }
-
 
 #[test]
 fn string_multiply() {

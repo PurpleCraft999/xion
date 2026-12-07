@@ -41,7 +41,7 @@ fn main() {
     debug!("{runtime:?}");
     match runtime.run_inner(
         &nodes.nodes,
-        xion_interpreter::runtime::ScopeKind::Global,
+        xion_interpreter::scope::ScopeKind::Global,
         true,
     ) {
         Ok(_) => (),

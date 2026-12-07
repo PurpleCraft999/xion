@@ -4,11 +4,14 @@ use log::error;
 
 use crate::{
     class::{ClassId, RuntimeClassInstance},
-    runtime::{GroupId, MathError, Runtime, RuntimeError, RuntimeReturn, ScopeManager},
+    group::GroupId,
+    runtime::{Runtime, RuntimeError, RuntimeReturn},
+    scope::ScopeManager,
 };
 
 use crate::ast::VariableAttributes;
-use crate::runtime::{RuntimeType, ToVariable, Variable, VariableType};
+use crate::runtime::RuntimeType;
+use crate::variable::{ToVariable, Variable, VariableType};
 #[xion_interpreter_proc_macros::value_helper(f64 => Value::Int(e) {Ok(e as f64)})]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -182,18 +185,18 @@ impl Value {
         match self {
             Value::Object(obj) => obj.invoke_method(method_name, args, scope),
             // Value::String(str) => {
-                // let args = {
-                //     let mut base = vec![Value::from(str.clone())];
-                //     base.extend(args);
-                //     base
-                // };
-                // use xion_std::string::*;
-                // match method_name {
-                //     "len" => LenFn.call(args),
-                //     _ => Err(RuntimeError::DoesNotExist(format!(
-                //         "method {method_name} does not exist for string"
-                //     ))),
-                // }
+            // let args = {
+            //     let mut base = vec![Value::from(str.clone())];
+            //     base.extend(args);
+            //     base
+            // };
+            // use xion_std::string::*;
+            // match method_name {
+            //     "len" => LenFn.call(args),
+            //     _ => Err(RuntimeError::DoesNotExist(format!(
+            //         "method {method_name} does not exist for string"
+            //     ))),
+            // }
             // }
             Value::Group(g, v) => {
                 let group = scope
@@ -329,6 +332,13 @@ impl Display for ValueType {
             }
         )
     }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub enum MathError {
+    InvalidTypeLeft(ValueType),
+    InvalidTypeRight(ValueType),
+    UnexpectedNegativeInt,
+    DivisionByZero,
 }
 
 pub fn vec_to_string<T: ToString>(vec: &Vec<T>) -> String {

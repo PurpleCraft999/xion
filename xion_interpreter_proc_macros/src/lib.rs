@@ -71,14 +71,13 @@ pub fn lib(_attr: TokenStream, stream: TokenStream) -> TokenStream {
             functions::NativeFunction,
             // class::{NativeClass, NativeClassInstance, Static},
             ast::VariableAttributes,
-            runtime::{RuntimeError, Variable, ToVariable, VariableType, RuntimeType},
-            value::{FromValue,Value},
+            runtime::{RuntimeError, RuntimeType},
+            variable::{Variable, ToVariable, VariableType},
+            value::{FromValue, Value},
         };
     )));
     content.push(Item::Use(parse_quote!(
-        use xion_interpreter_proc_macros::{
-            native_function, instance_method,
-        };
+        use xion_interpreter_proc_macros::{native_function, instance_method};
     )));
 
     {

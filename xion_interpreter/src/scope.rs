@@ -1,0 +1,265 @@
+use std::{collections::HashMap, ops::Deref, rc::Rc};
+
+use crate::{
+    class::RuntimeClass,
+    functions::{Function, FunctionReturn, NativeFunction, NonNativeFunction},
+    group::{Group, GroupId},
+    runtime::RuntimeError,
+    variable::Variable,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScopeKind {
+    Global,
+    Block,
+    Function,
+}
+
+#[derive(Debug, Clone)]
+pub struct Scope {
+    pub(crate) return_value: Option<FunctionReturn>,
+    kind: ScopeKind,
+    pub(crate) variables: HashMap<String, Variable>,
+    pub(crate) static_variables: HashMap<String, Variable>,
+    pub(crate) functions: HashMap<String, Function>,
+    pub(crate) classes: HashMap<String, RuntimeClass>,
+    pub(crate) groups: HashMap<GroupId, Group>,
+}
+impl Scope {
+    pub fn new(kind: ScopeKind) -> Self {
+        Self {
+            return_value: None,
+            kind,
+            variables: HashMap::new(),
+            functions: HashMap::new(),
+            classes: HashMap::new(),
+            static_variables: HashMap::new(),
+            groups: HashMap::new(),
+        }
+    }
+    pub fn into_return_value(self) -> Option<FunctionReturn> {
+        self.return_value
+    }
+    pub fn kind(&self) -> &ScopeKind {
+        &self.kind
+    }
+    // pub fn child(&self) -> Self {
+    //     Self::with_parent(self.clone())
+    // }
+    pub fn is_global_name(&self, name: &str) -> bool {
+        self.classes.contains_key(name)
+            || self.functions.contains_key(name)
+            || self.groups.contains_key(&GroupId::new(name))
+    }
+    //this is kept temperarly
+    pub fn add_native_function(
+        &mut self,
+        name: &str,
+        func: Rc<dyn NativeFunction>,
+    ) -> Result<(), RuntimeError> {
+        if self.is_global_name(name) {
+            Err(RuntimeError::AlreadyExists(format!(
+                "cannot add native function \"{name}\""
+            )))
+        } else {
+            self.functions
+                .insert(name.to_owned(), Function::Native(func));
+            Ok(())
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct ScopeManager {
+    scopes: Vec<Scope>,
+}
+impl<'a> ScopeManager {
+    pub fn new() -> Self {
+        Self {
+            scopes: vec![Scope::new(ScopeKind::Global)],
+        }
+    }
+    pub fn get_current_scope(&self) -> &Scope {
+        self.scopes.last().expect("always has a global scope")
+    }
+    pub fn get_current_scope_mut(&mut self) -> &mut Scope {
+        self.scopes.last_mut().expect("always has a global scope")
+    }
+    pub fn push_scope(&mut self, kind: ScopeKind) {
+        self.scopes.push(Scope::new(kind));
+    }
+    pub fn get_global_scope(&self) -> &Scope {
+        &self.scopes[0]
+    }
+    pub fn get_global_scope_mut(&mut self) -> &mut Scope {
+        &mut self.scopes[0]
+    }
+
+    pub fn set_return_value(&mut self, value: FunctionReturn) {
+        self.get_current_scope_mut().return_value = Some(value);
+        // self.traverse_scopes_mut(|s|{s.return_value=Some(value.clone());Some(())}, String::new()).unwrap();
+    }
+
+    pub fn pop_scope(&mut self) -> Option<Scope> {
+        if self.scopes.len() > 1 {
+            // self.scopes.pop()
+            let scope = self.scopes.pop()?;
+            // self.get_current_scope_mut().return_value=scope.return_value.clone();
+
+            Some(scope)
+        } else {
+            //only global scope left
+            None
+        }
+    }
+    fn traverse_scope_inner<I, R, F, T>(
+        scope_iter: I,
+        mut f: F,
+        does_not_exist_msg: String,
+    ) -> Result<T, RuntimeError>
+    where
+        I: DoubleEndedIterator<Item = R>,
+        R: Deref<Target = Scope>,
+        F: FnMut(R) -> Option<T>,
+    {
+        //this is broken functions add a extra scope to work
+        let mut value = None;
+        for scope in scope_iter.rev() {
+            let can_access_variables = scope.kind != ScopeKind::Function;
+            match scope.kind {
+                ScopeKind::Block | ScopeKind::Function => {
+                    if can_access_variables && let Some(x) = f(scope) {
+                        value = Some(x);
+                        break;
+                    }
+                }
+
+                ScopeKind::Global => {
+                    if let Some(x) = f(scope) {
+                        value = Some(x);
+                        break;
+                    }
+                }
+            }
+        }
+        value.ok_or(RuntimeError::DoesNotExist(does_not_exist_msg))
+    }
+
+    fn traverse_scopes_mut<T, F: FnMut(&'a mut Scope) -> Option<T>>(
+        &'a mut self,
+        f: F,
+        does_not_exist_msg: String,
+    ) -> Result<T, RuntimeError> {
+        Self::traverse_scope_inner(self.scopes.iter_mut(), f, does_not_exist_msg)
+    }
+    fn traverse_scopes<T, F: Fn(&'a Scope) -> Option<T>>(
+        &'a self,
+        f: F,
+        does_not_exist_msg: String,
+    ) -> Result<T, RuntimeError> {
+        // Self::traverse_scope_inner(self.scopes.iter(), f, does_not_exist_msg)
+        Self::traverse_scope_inner(self.scopes.iter(), f, does_not_exist_msg)
+    }
+    fn traverse_scopes_check<F: Fn(&'a Scope) -> bool>(&'a self, f: F) -> bool {
+        self.traverse_scopes(|s| Some(f(s)), String::new())
+            .unwrap_or(false)
+    }
+
+    pub fn has_identifier(&self, name: &str) -> bool {
+        self.traverse_scopes_check(|s| {
+            s.groups.contains_key(&GroupId::new(name))
+                || s.classes.contains_key(name)
+                || s.functions.contains_key(name)
+        })
+    }
+
+    pub fn add_var(&mut self, name: String, var: Variable) -> Result<(), RuntimeError> {
+        if self.traverse_scopes_check(|s| {
+            s.static_variables.contains_key(&name) || s.variables.contains_key(&name)
+        }) {
+            // warn!("{:?}",self.scopes);
+            return Err(RuntimeError::AlreadyExists(format!("variable {name}")));
+        }
+
+        if var.attributes().is_static() {
+            self.get_current_scope_mut()
+                .static_variables
+                .insert(name, var);
+        } else {
+            self.get_current_scope_mut().variables.insert(name, var);
+        }
+        Ok(())
+    }
+
+    pub fn get_var(&'a self, var_name: &str) -> Result<&'a Variable, RuntimeError> {
+        self.traverse_scopes(
+            |s| {
+                s.variables
+                    .get(var_name)
+                    .or(s.static_variables.get(var_name))
+            },
+            format!("variable {var_name}"),
+        )
+    }
+    pub fn get_group(&'a self, id: &GroupId) -> Result<&'a Group, RuntimeError> {
+        self.traverse_scopes(|scope| scope.groups.get(id), format!("group id {id:?}"))
+    }
+    pub fn get_group_mut(&'a mut self, id: &GroupId) -> Result<&'a mut Group, RuntimeError> {
+        self.traverse_scopes_mut(|scope| scope.groups.get_mut(id), format!("group id {id:?}"))
+    }
+    pub fn has_group(&self, id: &GroupId) -> bool {
+        self.get_group(id).is_ok()
+    }
+    pub fn get_var_mut(&'a mut self, var_name: &str) -> Result<&'a mut Variable, RuntimeError> {
+        self.traverse_scopes_mut(
+            |s| s.variables.get_mut(var_name),
+            format!("variable {var_name}"),
+        )
+    }
+    pub fn get_function(&'a self, func_name: &str) -> Result<&'a Function, RuntimeError> {
+        self.traverse_scopes(
+            |scope| scope.functions.get(func_name),
+            format!("function {func_name}"),
+        )
+    }
+    pub fn get_class_with_name(
+        &'a self,
+        class_name: &str,
+    ) -> Result<&'a RuntimeClass, RuntimeError> {
+        self.traverse_scopes(
+            |scope| scope.classes.get(class_name),
+            format!("class {class_name}"),
+        )
+    }
+    pub fn add_group(&mut self, group: Group) -> Result<(), RuntimeError> {
+        if self.has_identifier(group.name()) {
+            return Err(RuntimeError::AlreadyExists(format!(
+                "cannot add group name taken \"{}\"",
+                group.name()
+            )));
+        }
+        self.get_current_scope_mut()
+            .groups
+            .insert(GroupId::new(group.name()), group);
+        Ok(())
+    }
+    pub fn add_func(&mut self, func: NonNativeFunction) -> Result<(), RuntimeError> {
+        if self.has_identifier(func.name()) {
+            return Err(RuntimeError::AlreadyExists(format!(
+                "funtion {}",
+                func.name()
+            )));
+        }
+
+        self.get_current_scope_mut()
+            .functions
+            .insert(func.name().to_owned(), Function::NonNative(func));
+        Ok(())
+    }
+
+    // pub fn get_class_with_id(&self,class_id:&ClassId)->Re
+    #[cfg(test)]
+    pub fn with_var<T>(&self, name: &str, f: impl FnOnce(&Variable) -> T) -> Option<T> {
+        Some(f(self.get_var(name).ok()?))
+    }
+}

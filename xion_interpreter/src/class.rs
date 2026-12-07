@@ -5,11 +5,13 @@ use crate::runtime::Runtime;
 use crate::{
     Value,
     functions::{Function, FunctionHeader},
-    runtime::{RuntimeError, RuntimeReturn, Variable},
+    runtime::{RuntimeError, RuntimeReturn},
+    variable::Variable,
 };
 use std::collections::{HashMap, HashSet};
 use std::fmt::{Debug, Display};
 use std::hash::Hash;
+use std::rc::Rc;
 
 #[derive(Debug, Clone)]
 pub struct RuntimeClass {
@@ -44,7 +46,7 @@ impl RuntimeClass {
         self.class_path.name()
     }
     pub fn id(&self) -> ClassId {
-        ClassId(self.name().to_string())
+        ClassId::new(self.name())
     }
     pub fn get_static_field(&self, field_name: &str) -> Option<&Variable> {
         self.static_fields.get(field_name)
@@ -75,8 +77,13 @@ impl RuntimeClass {
     // }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq,Hash,PartialOrd, Ord)]
-pub struct ClassId(#[cfg(test)] pub String, #[cfg(not(test))] String);
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ClassId(Rc<str>);
+impl ClassId {
+    pub fn new(id: &str) -> Self {
+        Self(id.into())
+    }
+}
 
 impl std::fmt::Display for ClassId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -113,7 +120,7 @@ pub fn constructer(
 ) -> Result<(), RuntimeError> {
     runtime
         .get_scope_manager_mut()
-        .push_scope(crate::runtime::ScopeKind::Block);
+        .push_scope(crate::scope::ScopeKind::Block);
     let mut evaluated_args: Vec<(String, Value)> = Vec::with_capacity(arguments.len());
 
     for arg in arguments {
@@ -301,7 +308,7 @@ impl<T: Into<Value> + Debug + Clone> Static<T> {
         Variable::new_unchecked(
             self.0.clone().into(),
             crate::runtime::RuntimeType {
-                ty: crate::runtime::VariableType::Any,
+                ty: crate::variable::VariableType::Any,
                 nullable: false,
             },
             VariableAttributes::attr_static(),

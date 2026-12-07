@@ -21,7 +21,6 @@ mod lang {
             _ => return None,
         })
     }
-
 }
 #[lib]
 mod io {
@@ -72,10 +71,9 @@ mod time {
     }
 }
 
-
 macro_rules! lib {
     ( $($name:expr=>$mod_name:ident),+ $(,)?) => {
-        use crate::runtime::{ScopeManager,RuntimeError};
+        use crate::{scope::ScopeManager,runtime::RuntimeError};
         pub fn add_std_lib(manager:&mut ScopeManager,name:&str)->Result<(),RuntimeError>{
             let functions = match name{
                 $($name=>$mod_name::get_std_lib_fn()),+,
@@ -92,7 +90,7 @@ macro_rules! lib {
         //matches! didnt work
         pub fn is_a_std_lib(name:&str)->bool{
             match name{
-                $($name=>true),+,
+                $($name)|+ => true,
                 _=>false
             }
         }

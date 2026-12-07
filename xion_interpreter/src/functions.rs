@@ -5,7 +5,9 @@ use log::warn;
 use crate::{
     Value,
     ast::{Node, VariableAttributes},
-    runtime::{Runtime, RuntimeError, RuntimeType, Variable},
+    runtime::{Runtime, RuntimeError, RuntimeType},
+    scope::ScopeKind,
+    variable::Variable,
 };
 
 #[derive(Debug, Clone)]
@@ -69,10 +71,8 @@ impl NonNativeFunction {
         // let mut runtime = Runtime::with_scope_and_nodes(self.body.clone(), scope);
         runtime
             .get_scope_manager_mut()
-            .push_scope(crate::runtime::ScopeKind::Function);
-        runtime
-            .get_scope_manager_mut()
-            .push_scope(crate::runtime::ScopeKind::Block);
+            .push_scope(ScopeKind::Function);
+        runtime.get_scope_manager_mut().push_scope(ScopeKind::Block);
         for (i, (name, ty)) in self.header.parameters.iter().enumerate() {
             let name = name.to_owned();
             let nullable = ty.nullable;

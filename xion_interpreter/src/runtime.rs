@@ -22,7 +22,7 @@ impl Runtime {
     pub fn main() -> Result<Self, RuntimeError> {
         // use crate::xion_std::Std;
         let mut scope_manager = ScopeManager::new();
-        crate::xion_std::add_std_lib(&mut scope_manager, "lang")?;
+        scope_manager.add_library("lang")?;
 
         Ok(Self { scope_manager })
     }
@@ -395,11 +395,8 @@ impl Runtime {
 
                 Ok(())
             }
-            Import(_) => panic!("not implented"),
-            // Import(name) => self
-            //     .get_current_scope_mut()
-            //     .add_module(&name)
-            //     .map_err(|e| Other(format!("import error: {e}"))),
+            Import(name) => self.get_scope_manager_mut().add_library(&name),
+
             _ => Ok(()),
         }
     }
@@ -609,7 +606,7 @@ pub enum RuntimeError {
     IoError(RuntimeIoError),
 }
 #[derive(Debug)]
-pub struct RuntimeIoError(std::io::Error);
+pub struct RuntimeIoError(pub std::io::Error);
 impl PartialEq for RuntimeIoError {
     fn eq(&self, other: &Self) -> bool {
         //this is definitly broken in someway

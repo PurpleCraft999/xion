@@ -1,14 +1,4 @@
-group X{int;String;} 
+import math;
 
-extend group X{
-    float;
 
-}
-let a:X = 0;
-print(a);
-
- a="hello";
- print(a);
-
- a=1.2;
- print(a);
+print(time());

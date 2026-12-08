@@ -26,13 +26,15 @@ impl Function {
         //toDo
         match self {
             Self::NonNative(f) => &f.header == header,
-            Self::Native(_) => panic!("native functions dont have has_header method yet"),
+            Self::Native(f) => f.has_header(header),
         }
     }
 }
 
 pub trait NativeFunction: std::fmt::Debug + Send + Sync {
     fn call(&self, args: Vec<Value>) -> Result<Option<Value>, RuntimeError>;
+    ///currently just returns false
+    fn has_header(&self,header:&FunctionHeader)->bool;
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct FunctionHeader {

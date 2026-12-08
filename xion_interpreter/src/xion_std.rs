@@ -13,26 +13,28 @@ mod lang {
         input.to_string()
     }
     #[native_function("int")]
-    fn to_int(input: Value) -> Option<i64> {
+    fn to_int(input: Value) -> Option<int> {
         Some(match input {
-            Value::Bool(b) => b as i64,
+            Value::Bool(b) => b as int,
             Value::Int(i) => i,
-            Value::Float(f) => f.round() as i64,
+            Value::Float(f) => f.round() as int,
             _ => return None,
         })
     }
 }
 #[lib]
 mod io {
+    use crate::runtime::RuntimeIoError;
+
 
     #[native_function]
-    fn input() -> String {
+    fn input() -> Result<String,RuntimeError> {
         let mut out = String::new();
         match std::io::stdin().read_line(&mut out) {
             Ok(_) => (),
-            Err(err) => println!("Error reading input steam {err}"),
+            Err(err) => return Err(RuntimeError::IoError(RuntimeIoError(err))),
         }
-        out.trim().to_string()
+        Ok(out.trim().to_string())
     }
 }
 
@@ -42,7 +44,7 @@ mod time {
     ///returns -1.0 if system time is before unix_epoch
     /// returns current time in seconds otherwise
     #[native_function]
-    fn time() -> f64 {
+    fn time() -> float {
         match std::time::SystemTime::now().duration_since(SystemTime::UNIX_EPOCH) {
             Ok(t) => t.as_secs_f64(),
             Err(s) => {
@@ -61,7 +63,7 @@ mod time {
     ///
     /// sleeps for said amount of seconds
     #[native_function]
-    fn sleep(time: f64) -> i64 {
+    fn sleep(time: float) -> int {
         if time < 0.0 {
             1
         } else {
@@ -69,6 +71,28 @@ mod time {
             0
         }
     }
+}
+
+#[lib]
+mod math{
+
+    #[native_function]
+    fn floor(n:float)->int{
+        n.floor() as int
+    }
+    #[native_function("abs")]
+    fn absf(n:float)->float{
+        n.abs()
+    }
+    // #[native_function("abs")]
+    // fn absi(n:int)->int{
+    //     n.abs()
+    // }
+
+
+
+
+
 }
 
 macro_rules! lib {
@@ -82,13 +106,13 @@ macro_rules! lib {
 
             };
             for (name,func) in functions{
-                manager.get_global_scope_mut().add_native_function(&name,func)?;
+                manager.get_current_scope_mut().add_native_function(&name,func)?;
             }
 
             Ok(())
         }
         //matches! didnt work
-        pub fn is_a_std_lib(name:&str)->bool{
+        pub fn is_std_lib(name:&str)->bool{
             match name{
                 $($name)|+ => true,
                 _=>false
@@ -97,4 +121,4 @@ macro_rules! lib {
     };
 }
 
-lib!("lang"=>lang,"io"=>io,"time"=>time);
+lib!("lang"=>lang,"io"=>io,"time"=>time,"math"=>math);

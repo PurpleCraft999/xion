@@ -68,12 +68,12 @@ pub fn lib(_attr: TokenStream, stream: TokenStream) -> TokenStream {
     )));
     content.push(Item::Use(parse_quote!(
         use crate::{
-            functions::NativeFunction,
+            functions::{NativeFunction,FunctionHeader},
             // class::{NativeClass, NativeClassInstance, Static},
             ast::VariableAttributes,
             runtime::{RuntimeError, RuntimeType},
             variable::{Variable, ToVariable, VariableType},
-            value::{FromValue, Value},
+            value::{FromValue, Value,Array},
         };
     )));
     content.push(Item::Use(parse_quote!(
@@ -100,8 +100,15 @@ pub fn lib(_attr: TokenStream, stream: TokenStream) -> TokenStream {
         };
         content.push(Item::Fn(get_fn));
     }
-
+    //primitve types
     {
+        content.push(Item::Type(parse_quote!(type int = i64;)));
+        content.push(Item::Type(parse_quote!(type float = f64;)));
+    }
+
+
+
+    // {
         // let classes = classes.iter().map(|c| {
         //     // let name = c.to_string();
 
@@ -116,7 +123,7 @@ pub fn lib(_attr: TokenStream, stream: TokenStream) -> TokenStream {
         //     }
         // };
         // content.push(Item::Fn(get_class_func));
-    }
+    // }
 
     quote! {#stream}.into()
 }
@@ -349,7 +356,7 @@ fn parse_function(
     }
 }
 
-//ai
+//part ai
 #[proc_macro_attribute]
 pub fn native_function(attr: TokenStream, item: TokenStream) -> TokenStream {
     let input_fn = parse_macro_input!(item as ItemFn);
@@ -387,6 +394,9 @@ pub fn native_function(attr: TokenStream, item: TokenStream) -> TokenStream {
                 #(#args)*
 
                 #return_handling
+            }
+            fn has_header(&self,header:&FunctionHeader)->bool{
+                false
             }
         }
     };

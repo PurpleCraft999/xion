@@ -256,4 +256,16 @@ impl<'a> ScopeManager {
             .insert(func.name().to_owned(), Function::NonNative(func));
         Ok(())
     }
+    pub fn add_library(&mut self, name: &str) -> Result<(), RuntimeError> {
+        if crate::xion_std::is_std_lib(name) {
+            return self.add_std_lib(name);
+        }
+        
+
+
+        Ok(())
+    }
+    fn add_std_lib(&mut self, name: &str) -> Result<(), RuntimeError> {
+        crate::xion_std::add_std_lib(self, name)
+    }
 }

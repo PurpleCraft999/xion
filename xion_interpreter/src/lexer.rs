@@ -2,7 +2,7 @@ use std::{iter::Peekable, str::Chars};
 
 use log::{error, warn};
 
-use crate::token::Token::*;
+use crate::lexer::Token::*;
 
 pub struct Lexer<'a> {
     file: Peekable<Chars<'a>>,
@@ -169,7 +169,6 @@ pub enum Token {
     If,
     IsEqual,
     NotEqual,
-    ExclamationMark,
     Null,
     QuestionMark,
     ThinArrow,
@@ -177,6 +176,13 @@ pub enum Token {
     At,
     Group,
     Extend,
+    LessThan,
+    LessThanEqual,
+    GreaterThan,
+    GreaterThanEqual,
+    And,
+    Or,
+    Not,
 }
 
 impl Token {
@@ -220,9 +226,11 @@ impl Token {
             '/' => Division,
             '.' => Dot,
             '?' => QuestionMark,
-            '!' => ExclamationMark,
             '\n' => NewLine,
             '@' => At,
+            '<'=>LessThan,
+            '>'=>GreaterThan,
+            '!'=>Not,
             whitespace if is_whitespace(whitespace) => WhiteSpace,
             _ => return None,
         };
@@ -233,6 +241,10 @@ impl Token {
             ('=', '=') => IsEqual,
             ('!', '=') => NotEqual,
             ('-', '>') => ThinArrow,
+            ('<','=')=>LessThanEqual,
+            ('>','=')=>GreaterThanEqual,
+            ('&','&')=>And,
+            ('|','|')=>Or,
             _ => return None,
         };
         Some(token)
@@ -248,8 +260,8 @@ impl Token {
             EOF => 0,
             LeftBrace | RightBrace | LeftBracket | RightBracket | SemiColon | Colon | Comma
             | Equals | LeftParen | RightParen | Plus | Minus | Asterisk | Division | Dot
-            | NewLine | WhiteSpace | QuestionMark | ExclamationMark | At => 1,
-            Fn | If | IsEqual | NotEqual | ThinArrow => 2,
+            | NewLine | WhiteSpace | QuestionMark  | At | Not|LessThan|GreaterThan => 1,
+            Fn | If | IsEqual | NotEqual | ThinArrow |LessThanEqual|GreaterThanEqual|And|Or=> 2,
             Let => 3,
             BoolLiteral(true) | Null => 4,
             BoolLiteral(false) | Class | Group => 5,

@@ -1,4 +1,4 @@
-import math;
+#import math;
 
 
-print(time());
+print(int(1.2));

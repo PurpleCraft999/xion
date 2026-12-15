@@ -2,7 +2,7 @@ use std::iter::Peekable;
 
 use log::{debug, error, warn};
 
-use crate::token::Token::{self, *};
+use crate::lexer::Token::{self, *};
 
 pub struct AstBuilder {
     tokens: Peekable<std::vec::IntoIter<Token>>,
@@ -149,7 +149,7 @@ impl AstBuilder {
     {
         let node: Result<Node, AstError> = match token {
             NumberLiteral(_) | Name(_) | StringLiteral(_) | LeftParen | Minus | BoolLiteral(_)
-            | Null => pratt_parser::parse_expression(self, 0, token, end_token.into()),
+            | Null |LessThan|LessThanEqual|GreaterThan|GreaterThanEqual|And|Or => pratt_parser::parse_expression(self, 0, token, end_token.into()),
             Return => self.parse_return(),
             Import => self.parse_import(),
             If => self.parse_if_statement(),
@@ -162,9 +162,10 @@ impl AstBuilder {
                 self.line += 1;
                 return Ok(Node::NewLine);
             }
+            Not=>unimplemented!("the not operator"),
             LeftBrace | RightBrace | RightParen | SemiColon | Comma | Colon | WhiteSpace
             | Equals | EOF | Class | Plus | Asterisk | RightBracket | Division | Dot | IsEqual
-            | NotEqual | Static | QuestionMark | ExclamationMark | ThinArrow | At | Group
+            | NotEqual | Static | QuestionMark  | ThinArrow | At | Group
             | Extend => {
                 error!("unexpected token while parsing expresion: {:?}", token);
                 Err(AstError::unexpeced_token(
@@ -600,6 +601,11 @@ pub enum Node {
         name: String,
         body: Vec<Node>,
     },
+    BoolOp{
+        left:Box<Node>,
+        op:BoolOp,
+        right:Box<Node>,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -632,14 +638,24 @@ pub struct FunctionHeader {
     pub ret_type: AstType,
 }
 
-#[derive(Debug, Clone)]
-#[cfg_attr(test, derive(PartialEq))]
+#[derive(Debug, Clone,PartialEq)]
 pub enum MathSign {
     Plus,
     Minus,
     Multiply,
     Division,
 }
+#[derive(Debug, Clone,PartialEq)]
+pub enum BoolOp{
+    GreaterThan,
+    GreaterThanEqual,
+    LessThan,
+    LessThanEqual,
+    And,
+    Or,
+}
+
+
 ///based on https://github.com/jdvillal/parser
 mod pratt_parser {
     use log::{debug, error};
@@ -647,7 +663,7 @@ mod pratt_parser {
     use super::Node;
     use crate::{
         ast::{AstBuilder, AstError, MathSign},
-        token::Token::{self, NotEqual},
+        lexer::Token::{self},
     };
 
     fn infix_binding_power(op: &MathSign) -> (u8, u8) {
@@ -679,11 +695,6 @@ mod pratt_parser {
                 }
                 lhs?
             }
-            // Token::RightParen => {
-            //     error!("start was a )");
-
-            //     return Err(AstError::unexpeced_token("", RightParen));
-            // }
             Token::Null => Node::Null,
             Token::NumberLiteral(num) => {
                 if let Some(&Token::Dot) = lexer.peek() {
@@ -788,7 +799,7 @@ mod pratt_parser {
                         right: Box::new(parse_expression(lexer, 0, next, end_token)?),
                     });
                 }
-                Some(NotEqual) => {
+                Some(Token::NotEqual) => {
                     lexer.next()?;
                     let next = lexer.next()?;
                     return Ok(Node::NotEqual {
@@ -796,6 +807,14 @@ mod pratt_parser {
                         right: Box::new(parse_expression(lexer, 0, next, end_token)?),
                     });
                 }
+                // Some(Token::And)=>{},
+                // Some(Token::Or)=>{},
+                // Some(Token::LessThan)=>{},
+                // Some(Token::LessThanEqual)=>{},
+                // Some(Token::GreaterThan)=>{},
+                // Some(Token::GreaterThanEqual)=>{
+                    
+                // }
                 Some(t) => {
                     error!("unexpeced operator: {:?}", t);
                     return Err(AstError::unexpeced_token(

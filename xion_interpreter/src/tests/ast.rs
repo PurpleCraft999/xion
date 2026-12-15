@@ -5,7 +5,7 @@ use crate::{
         Node::{self, StringLiteral, *},
         VariableAttributes,
     },
-    token::{
+    lexer::{
         Lexer,
         Token::{self, *},
     },

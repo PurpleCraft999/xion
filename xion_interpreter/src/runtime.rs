@@ -268,13 +268,14 @@ impl Runtime {
 
                 eval_other_node(value, *other, self)
             }
+            BoolOp { left, op, right }=>Ok(None),
             NewLine => Ok(None),
             FunctionHeader(_) => Ok(None),
             //these are early eval
             ClassDeclare { .. }
             | FnDeclare { .. }
             | Import(_)
-            | Node::CreateGroup { .. }
+            | CreateGroup { .. }
             | ExtendGroup { .. } => Ok(None),
         }
     }

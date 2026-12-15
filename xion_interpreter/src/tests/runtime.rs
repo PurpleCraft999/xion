@@ -14,16 +14,16 @@ fn run(nodes: Vec<Node>) -> (RuntimeReturn, Runtime) {
 }
 use crate::lex_and_build_ast;
 macro_rules! run {
-    ($nodes:expr) => {
+    (nodes:$nodes:expr) => {
         run($nodes).0
     };
-    ($nodes:expr ; Runtime) => {
+    (nodes:$nodes:expr ; Runtime) => {
         run($nodes).1
     };
-    (parse:$p:tt) => {
+    ($p:tt) => {
         run(lex_and_build_ast($p).unwrap().nodes).0
     };
-    (parse:$p:tt;Runtime) => {
+    ($p:tt;Runtime) => {
         run(lex_and_build_ast($p).unwrap().nodes).1
     };
 }
@@ -35,7 +35,7 @@ fn test_number_and_string_literals() {
         Node::StringLiteral("hello xion".to_string()),
     ];
 
-    let result: Result<Option<Value>, RuntimeError> = run!(nodes);
+    let result: Result<Option<Value>, RuntimeError> = run!(nodes:nodes);
     assert_eq!(result, Ok(None));
 }
 
@@ -62,7 +62,7 @@ fn test_variable_declaration_and_reference() {
         },
     ];
 
-    let runtime = run!(nodes;Runtime);
+    let runtime = run!(nodes:nodes;Runtime);
 
     let scope = runtime.get_scope_manager();
     assert!(scope.get_var("y").is_ok());
@@ -86,7 +86,7 @@ fn test_variable_reassignment() {
         },
     ];
 
-    let runtime = run!(nodes;Runtime);
+    let runtime = run!(nodes:nodes;Runtime);
 
     let scope = runtime.get_scope_manager();
     assert!(scope.get_var("x").is_ok())
@@ -120,7 +120,7 @@ fn test_math_operations() {
         }),
     }];
 
-    let runtime = run!(nodes;Runtime);
+    let runtime = run!(nodes:nodes;Runtime);
 
     let scope = runtime.get_scope_manager();
     assert_eq!(
@@ -136,14 +136,14 @@ fn test_return_statement() {
         Node::Return(Some(Box::new(Node::NumberLiteral(100)))),
     ];
 
-    let return_val = run!(nodes);
+    let return_val = run!(nodes:nodes);
 
     assert_eq!(return_val, Ok(Some(Value::Int(99))));
 }
 
 #[test]
 fn test_array_literal_evaluation() {
-    let runtime = run!(parse:"let arr = [1,\"test\",true];";Runtime);
+    let runtime = run!("let arr = [1,\"test\",true];";Runtime);
 
     let scope = runtime.get_scope_manager();
     assert!(
@@ -173,7 +173,7 @@ fn test_function_declare() {
         body: vec![],
     }];
 
-    let runtime = run!(nodes; Runtime);
+    let runtime = run!(nodes:nodes; Runtime);
     let scope = runtime.get_scope_manager();
 
     assert!(scope.get_function("my_func").is_ok());
@@ -181,12 +181,12 @@ fn test_function_declare() {
 
 #[test]
 fn function_call_no_params() {
-    let runtime = run!(parse:"fn string_test(){return \"I am string\";} let res= string_test(); return res; ");
+    let runtime = run!("fn string_test(){return \"I am string\";} let res= string_test(); return res; ");
     assert_eq!(Ok(Some(Value::String("I am string".to_string()))), runtime);
 }
 #[test]
 fn function_call_no_params_but_should_have_params() {
-    let runtime = run!(parse:"fn has_param(value:int){}  has_param();");
+    let runtime = run!("fn has_param(value:int){}  has_param();");
     assert_eq!(
         Err(RuntimeError::FnCallArgLengthMixMatch {
             function_name: "has_param".to_string(),
@@ -198,7 +198,7 @@ fn function_call_no_params_but_should_have_params() {
 }
 #[test]
 fn function_call_too_many_args() {
-    let r = run!(parse:"fn p(value:int){}  p(1,2);");
+    let r = run!("fn p(value:int){}  p(1,2);");
     assert_eq!(
         Err(RuntimeError::FnCallArgLengthMixMatch {
             function_name: "p".to_string(),
@@ -211,7 +211,7 @@ fn function_call_too_many_args() {
 
 #[test]
 fn test_function_call_with_parameters() {
-    let runtime = run!(parse:"fn add_one(i:int){return i+1;} let res=add_one(0);  "; Runtime);
+    let runtime = run!("fn add_one(i:int){return i+1;} let res=add_one(0);  "; Runtime);
     let scope = runtime.get_scope_manager();
 
     // assert!(
@@ -237,7 +237,7 @@ fn test_class_declare() {
         }],
     }];
 
-    let runtime = run!(nodes; Runtime);
+    let runtime = run!(nodes:nodes; Runtime);
     let scope = runtime.get_scope_manager();
 
     assert!(
@@ -278,7 +278,7 @@ fn test_constructor_var_assigned_to_field() {
         },
     ];
 
-    let runtime = run!(nodes; Runtime);
+    let runtime = run!(nodes:nodes; Runtime);
     let scope = runtime.get_scope_manager();
 
     // assert!(
@@ -308,7 +308,7 @@ fn test_constructor_var_assigned_to_field() {
 #[test]
 fn test_constructor_var_assigned_to_field_shared_name() {
     let runtime =
-        run!(parse:"class X {let x = 0;} let x = 5; let y = X(x:x);print(\"y:\"+y); ";Runtime);
+        run!("class X {let x = 0;} let x = 5; let y = X(x:x);print(\"y:\"+y); ";Runtime);
     assert!(
         runtime
             .get_scope_manager()
@@ -323,7 +323,7 @@ fn test_constructor_var_assigned_to_field_shared_name() {
 
 #[test]
 fn test_field_access() {
-    let x = run!(parse:"class Hi{let x = 4;} let hi = Hi(); return hi.x;");
+    let x = run!("class Hi{let x = 4;} let hi = Hi(); return hi.x;");
     assert_eq!(x, Ok(Some(Value::Int(4))));
 }
 
@@ -355,7 +355,7 @@ fn test_field_reassignment() {
         },
     ];
 
-    let runtime = run!(nodes; Runtime);
+    let runtime = run!(nodes:nodes; Runtime);
     let scope = runtime.get_scope_manager();
 
     // assert!(
@@ -386,7 +386,7 @@ fn test_field_reassignment() {
 
 #[test]
 fn test_method_call() {
-    let r = run!(parse:"class T{fn hello(){return 1;}} let x = T();  return x.hello(); ");
+    let r = run!("class T{fn hello(){return 1;}} let x = T();  return x.hello(); ");
 
     assert_eq!(Ok(Some(Value::Int(1))), r);
 }
@@ -408,7 +408,7 @@ let k =(5+2.0);
 let l =(5-2.0);
 let m =(5.0+"");
 let n =(""+5.0);"#;
-    let run = run!(parse:s;Runtime);
+    let run = run!(s;Runtime);
 
     let expected = HashMap::from([
         ("a", 5.5),
@@ -474,27 +474,27 @@ let n =(""+5.0);"#;
 
 #[test]
 fn test_nested_return() {
-    let r = run!(parse:"if true {return true;} return false;");
+    let r = run!("if true {return true;} return false;");
     assert_eq!(Ok(Some(Value::Bool(true))), r);
 }
 
 #[test]
 fn function_returns_from_nested_if() {
-    let result = run!(parse:"fn answer() -> int { if true { if true { return 7; }; }; return 9; } return answer();");
+    let result = run!("fn answer() -> int { if true { if true { return 7; }; }; return 9; } return answer();");
 
     assert_eq!(Ok(Some(Value::Int(7))), result);
 }
 
 #[test]
 fn test_class_static_var_access() {
-    let r = run!(parse:"class TestTest{let static test = 3;} return TestTest.test;");
+    let r = run!("class TestTest{let static test = 3;} return TestTest.test;");
     assert_eq!(Ok(Some(Value::Int(3))), r);
 }
 
 #[test]
 fn use_constructor_in_class_body() {
     use crate::class::ClassId;
-    let mut run = run!(parse:"class TestTest{ let static test = TestTest();}  let s = TestTest.test; ";Runtime);
+    let mut run = run!("class TestTest{ let static test = TestTest();}  let s = TestTest.test; ";Runtime);
     let obj = crate::class::instantiate(&ClassId::new("TestTest"), Vec::new(), &mut run).unwrap();
     assert!(*run.get_scope_manager().get_var("s").unwrap().get_value() == Value::Object(obj));
 }
@@ -503,47 +503,47 @@ fn use_constructor_in_class_body() {
 fn func_call_into_call() {
     // let ast = ast(vec![Name("test_fn"),LeftParen,RightParen,Dot,Name("func2"),LeftParen,RightParen,SemiColon]);
 
-    let run = run!(parse:"class Not{ fn yet(x){return x+3;} } return Not().yet(2);");
+    let run = run!("class Not{ fn yet(x){return x+3;} } return Not().yet(2);");
 
     assert_eq!(Ok(Some(Value::Int(5))), run)
 }
 #[test]
 fn func_call_into_field_access() {
-    let run = run!(parse:"class Not{let yet = 0.4;} return Not().yet;");
+    let run = run!("class Not{let yet = 0.4;} return Not().yet;");
     assert_eq!(Ok(Some(Value::Float(0.4))), run)
 }
 #[test]
 fn field_access_into_func_call() {
-    let run = run!(parse:"class Yet{fn c(){return 0;}}   class Not{let yet = Yet();} return Not().yet.c();");
+    let run = run!("class Yet{fn c(){return 0;}}   class Not{let yet = Yet();} return Not().yet.c();");
     assert_eq!(Ok(Some(Value::Int(0))), run)
 }
 
 #[ignore]
 #[test]
 fn call_string_method() {
-    let run = run!(parse:r#"return "hello".len();"#);
+    let run = run!(r#"return "hello".len();"#);
     assert_eq!(Ok(Some(Value::Int(5))), run)
 }
 
 #[test]
 fn var_declare_typed() {
-    let run = run!(parse:"let n:int = 5;return n;");
+    let run = run!("let n:int = 5;return n;");
     assert_eq!(Ok(Some(Value::Int(5))), run);
 }
 #[test]
 fn var_type_reassign() {
-    let run = run!(parse:"let n:int = 5; n=20;  return n;");
+    let run = run!("let n:int = 5; n=20;  return n;");
     assert_eq!(Ok(Some(Value::Int(20))), run);
 }
 #[test]
 fn var_type_assign_null() {
-    let run = run!(parse:"let n:int? = 5; n=null;  return n;");
+    let run = run!("let n:int? = 5; n=null;  return n;");
     assert_eq!(Ok(Some(Value::Null)), run);
 }
 
 #[test]
 fn var_typed_reassign_incorect_type() {
-    let run = run!(parse:r#"let n:String = "hi"; n=4; "#);
+    let run = run!(r#"let n:String = "hi"; n=4; "#);
     assert!(matches!(
         run,
         Err(RuntimeError::VariableTypeError {
@@ -558,12 +558,12 @@ fn var_typed_reassign_incorect_type() {
 
 #[test]
 fn return_empty() {
-    let run = run!(parse:"return; return 1;");
+    let run = run!("return; return 1;");
     assert_eq!(run, Ok(None))
 }
 #[test]
 fn func_typed_params() {
-    let run = run!(parse:r#"
+    let run = run!(r#"
         fn greet(name:String){
             return name+"!";
         }
@@ -571,10 +571,16 @@ fn func_typed_params() {
     "#);
     assert_eq!(Ok(Some(Value::String("john!".to_string()))), run)
 }
+#[test]
+fn test_convert_to_int_function(){
+    let run = run!("return int(1.2);");
+    assert_eq!(Ok(Some(Value::Int(1))),run);
+}
+
 
 #[test]
 fn optinal_function_var() {
-    let run = run!(parse:r#"
+    let run = run!(r#"
     fn greet(name:String,home_town:String?){
         if home_town==null {
             
@@ -595,37 +601,37 @@ fn optinal_function_var() {
 }
 #[test]
 fn test_group_var_assign() {
-    let r = run!(parse:"group X{int;String;} let a:X = 0; a=\"hello\"; ");
+    let r = run!("group X{int;String;} let a:X = 0; a=\"hello\"; ");
     assert!(r.is_ok())
 }
 
 #[test]
 fn test_group_extend() {
     let r =
-        run!(parse:"group X{int;String;} extend group X{bool;}  let a:X = 0; a=\"hello\"; a=true;");
+        run!("group X{int;String;} extend group X{bool;}  let a:X = 0; a=\"hello\"; a=true;");
     assert!(r.is_ok())
 }
 #[test]
 fn test_group_var_assign_type_not_in_group() {
-    let r = run!(parse:"group X{int;String;} let a:X = true;");
+    let r = run!("group X{int;String;} let a:X = true;");
     assert!(r.is_err())
 }
 
 #[test]
 fn string_multiply() {
-    let r = run!(parse:r#" return "n"*2;  "#);
+    let r = run!(r#" return "n"*2;  "#);
     assert_eq!(Ok(Some(Value::String("nn".to_string()))), r);
 }
 
 #[test]
 fn not_equal_does_equal() {
-    let run = run!(parse:"return 1 != 1;");
+    let run = run!("return 1 != 1;");
     assert_eq!(Ok(Some(Value::Bool(false))), run)
 }
 
 #[test]
 fn not_equal_does_not_equal() {
-    let run = run!(parse:"return 1 != 2;");
+    let run = run!("return 1 != 2;");
     assert_eq!(Ok(Some(Value::Bool(true))), run)
 }
 ///ai
@@ -633,7 +639,7 @@ fn not_equal_does_not_equal() {
 fn typed_function_return_accepts_matching_value() {
     assert_eq!(
         Ok(Some(Value::Int(42))),
-        run!(parse:"fn answer() -> int { return 42; } return answer();")
+        run!("fn answer() -> int { return 42; } return answer();")
     );
 }
 ///ai
@@ -647,7 +653,7 @@ fn typed_function_return_rejects_mismatched_value() {
                 nullable: false,
             },
         }),
-        run!(parse:r#"fn answer() -> int { return "42"; } return answer();"#)
+        run!(r#"fn answer() -> int { return "42"; } return answer();"#)
     );
 }
 ///ai
@@ -657,7 +663,7 @@ fn typed_function_return_requires_a_value() {
         Err(RuntimeError::Other(
             "expects a return value but found none".into()
         )),
-        run!(parse:"fn answer() -> int {} answer();")
+        run!("fn answer() -> int {} answer();")
     );
 }
 ///ai
@@ -665,7 +671,7 @@ fn typed_function_return_requires_a_value() {
 fn nullable_function_return_accepts_null() {
     assert_eq!(
         Ok(Some(Value::Null)),
-        run!(parse:"fn maybe() -> int? { return null; } return maybe();")
+        run!("fn maybe() -> int? { return null; } return maybe();")
     );
 }
 ///ai
@@ -675,7 +681,7 @@ fn void_function_rejects_a_value() {
         Err(RuntimeError::Other(
             "expected no return value but one was found".into()
         )),
-        run!(parse:"fn answer() -> void { return 42; } answer();")
+        run!("fn answer() -> void { return 42; } answer();")
     );
 }
 ///ai
@@ -683,7 +689,7 @@ fn void_function_rejects_a_value() {
 fn void_function_accepts_no_value() {
     assert_eq!(
         Ok(Some(Value::Int(42))),
-        run!(parse:"fn answer() -> void {} answer(); return 42;")
+        run!("fn answer() -> void {} answer(); return 42;")
     );
 }
 ///ai
@@ -691,6 +697,6 @@ fn void_function_accepts_no_value() {
 fn untyped_function_can_return_a_value() {
     assert_eq!(
         Ok(Some(Value::Int(42))),
-        run!(parse:"fn answer() { return 42; } return answer();")
+        run!("fn answer() { return 42; } return answer();")
     );
 }

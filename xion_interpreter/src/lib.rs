@@ -4,7 +4,7 @@ pub mod functions;
 pub mod group;
 pub mod runtime;
 pub mod scope;
-pub mod token;
+pub mod lexer;
 pub mod value;
 pub mod variable;
 mod xion_std;
@@ -33,7 +33,7 @@ pub fn lex_and_build_ast(code: &str) -> Result<Ast, LexAndAstError> {
         test_log::init_logger();
     }
 
-    let lexer = token::Lexer::new(code);
+    let lexer = lexer::Lexer::new(code);
     let lexed = lexer.lex().map_err(LexAndAstError::Parse)?;
     log::debug!("lexed: {:?}", lexed);
     let ast = ast::AstBuilder::new(lexed);
@@ -41,6 +41,6 @@ pub fn lex_and_build_ast(code: &str) -> Result<Ast, LexAndAstError> {
 }
 #[derive(Debug)]
 pub enum LexAndAstError {
-    Parse(token::LexerError),
+    Parse(lexer::LexerError),
     Ast(ast::AstError),
 }

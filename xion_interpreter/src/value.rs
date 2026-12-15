@@ -172,7 +172,6 @@ impl Value {
         match self {
             Self::Bool(bool) => Some(*bool),
             Self::Int(num) => Some(*num != 0),
-
             _ => None,
         }
     }

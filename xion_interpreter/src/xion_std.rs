@@ -26,9 +26,8 @@ mod lang {
 mod io {
     use crate::runtime::RuntimeIoError;
 
-
     #[native_function]
-    fn input() -> Result<String,RuntimeError> {
+    fn input() -> Result<String, RuntimeError> {
         let mut out = String::new();
         match std::io::stdin().read_line(&mut out) {
             Ok(_) => (),
@@ -74,25 +73,20 @@ mod time {
 }
 
 #[lib]
-mod math{
+mod math {
 
     #[native_function]
-    fn floor(n:float)->int{
+    fn floor(n: float) -> int {
         n.floor() as int
     }
     #[native_function("abs")]
-    fn absf(n:float)->float{
+    fn absf(n: float) -> float {
         n.abs()
     }
     // #[native_function("abs")]
     // fn absi(n:int)->int{
     //     n.abs()
     // }
-
-
-
-
-
 }
 
 macro_rules! lib {

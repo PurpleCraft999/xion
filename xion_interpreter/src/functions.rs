@@ -34,7 +34,7 @@ impl Function {
 pub trait NativeFunction: std::fmt::Debug + Send + Sync {
     fn call(&self, args: Vec<Value>) -> Result<Option<Value>, RuntimeError>;
     ///currently just returns false
-    fn has_header(&self,header:&FunctionHeader)->bool;
+    fn has_header(&self, header: &FunctionHeader) -> bool;
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct FunctionHeader {

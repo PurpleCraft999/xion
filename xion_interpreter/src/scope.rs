@@ -260,8 +260,6 @@ impl<'a> ScopeManager {
         if crate::xion_std::is_std_lib(name) {
             return self.add_std_lib(name);
         }
-        
-
 
         Ok(())
     }

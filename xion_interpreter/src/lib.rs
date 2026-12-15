@@ -2,13 +2,12 @@ pub mod ast;
 pub mod class;
 pub mod functions;
 pub mod group;
+pub mod lexer;
 pub mod runtime;
 pub mod scope;
-pub mod lexer;
 pub mod value;
 pub mod variable;
 mod xion_std;
-
 pub use value::Value;
 
 use crate::ast::Ast;

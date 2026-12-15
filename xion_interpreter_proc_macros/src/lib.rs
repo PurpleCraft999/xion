@@ -68,12 +68,12 @@ pub fn lib(_attr: TokenStream, stream: TokenStream) -> TokenStream {
     )));
     content.push(Item::Use(parse_quote!(
         use crate::{
-            functions::{NativeFunction,FunctionHeader},
+            functions::{NativeFunction, FunctionHeader},
             // class::{NativeClass, NativeClassInstance, Static},
             ast::VariableAttributes,
             runtime::{RuntimeError, RuntimeType},
             variable::{Variable, ToVariable, VariableType},
-            value::{FromValue, Value,Array},
+            value::{FromValue, Value, Array},
         };
     )));
     content.push(Item::Use(parse_quote!(
@@ -102,27 +102,29 @@ pub fn lib(_attr: TokenStream, stream: TokenStream) -> TokenStream {
     }
     //primitve types
     {
-        content.push(Item::Type(parse_quote!(type int = i64;)));
-        content.push(Item::Type(parse_quote!(type float = f64;)));
+        content.push(Item::Type(parse_quote!(
+            type int = i64;
+        )));
+        content.push(Item::Type(parse_quote!(
+            type float = f64;
+        )));
     }
 
-
-
     // {
-        // let classes = classes.iter().map(|c| {
-        //     // let name = c.to_string();
+    // let classes = classes.iter().map(|c| {
+    //     // let name = c.to_string();
 
-        //     quote! {Arc::new(#c::__class_new_inner()) as Arc<dyn NativeClass>}
-        // });
+    //     quote! {Arc::new(#c::__class_new_inner()) as Arc<dyn NativeClass>}
+    // });
 
-        // let get_class_func: ItemFn = parse_quote! {
-        //     pub fn get_std_lib_classes()->Vec<Arc<dyn NativeClass>>{
+    // let get_class_func: ItemFn = parse_quote! {
+    //     pub fn get_std_lib_classes()->Vec<Arc<dyn NativeClass>>{
 
-        //         Vec::from([#(#classes),*])
+    //         Vec::from([#(#classes),*])
 
-        //     }
-        // };
-        // content.push(Item::Fn(get_class_func));
+    //     }
+    // };
+    // content.push(Item::Fn(get_class_func));
     // }
 
     quote! {#stream}.into()

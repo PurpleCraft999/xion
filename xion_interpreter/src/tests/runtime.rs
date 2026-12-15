@@ -181,7 +181,8 @@ fn test_function_declare() {
 
 #[test]
 fn function_call_no_params() {
-    let runtime = run!("fn string_test(){return \"I am string\";} let res= string_test(); return res; ");
+    let runtime =
+        run!("fn string_test(){return \"I am string\";} let res= string_test(); return res; ");
     assert_eq!(Ok(Some(Value::String("I am string".to_string()))), runtime);
 }
 #[test]
@@ -307,8 +308,7 @@ fn test_constructor_var_assigned_to_field() {
 
 #[test]
 fn test_constructor_var_assigned_to_field_shared_name() {
-    let runtime =
-        run!("class X {let x = 0;} let x = 5; let y = X(x:x);print(\"y:\"+y); ";Runtime);
+    let runtime = run!("class X {let x = 0;} let x = 5; let y = X(x:x);print(\"y:\"+y); ";Runtime);
     assert!(
         runtime
             .get_scope_manager()
@@ -480,7 +480,9 @@ fn test_nested_return() {
 
 #[test]
 fn function_returns_from_nested_if() {
-    let result = run!("fn answer() -> int { if true { if true { return 7; }; }; return 9; } return answer();");
+    let result = run!(
+        "fn answer() -> int { if true { if true { return 7; }; }; return 9; } return answer();"
+    );
 
     assert_eq!(Ok(Some(Value::Int(7))), result);
 }
@@ -494,7 +496,8 @@ fn test_class_static_var_access() {
 #[test]
 fn use_constructor_in_class_body() {
     use crate::class::ClassId;
-    let mut run = run!("class TestTest{ let static test = TestTest();}  let s = TestTest.test; ";Runtime);
+    let mut run =
+        run!("class TestTest{ let static test = TestTest();}  let s = TestTest.test; ";Runtime);
     let obj = crate::class::instantiate(&ClassId::new("TestTest"), Vec::new(), &mut run).unwrap();
     assert!(*run.get_scope_manager().get_var("s").unwrap().get_value() == Value::Object(obj));
 }
@@ -514,7 +517,8 @@ fn func_call_into_field_access() {
 }
 #[test]
 fn field_access_into_func_call() {
-    let run = run!("class Yet{fn c(){return 0;}}   class Not{let yet = Yet();} return Not().yet.c();");
+    let run =
+        run!("class Yet{fn c(){return 0;}}   class Not{let yet = Yet();} return Not().yet.c();");
     assert_eq!(Ok(Some(Value::Int(0))), run)
 }
 
@@ -563,24 +567,26 @@ fn return_empty() {
 }
 #[test]
 fn func_typed_params() {
-    let run = run!(r#"
+    let run = run!(
+        r#"
         fn greet(name:String){
             return name+"!";
         }
         return greet("john");
-    "#);
+    "#
+    );
     assert_eq!(Ok(Some(Value::String("john!".to_string()))), run)
 }
 #[test]
-fn test_convert_to_int_function(){
+fn test_convert_to_int_function() {
     let run = run!("return int(1.2);");
-    assert_eq!(Ok(Some(Value::Int(1))),run);
+    assert_eq!(Ok(Some(Value::Int(1))), run);
 }
-
 
 #[test]
 fn optinal_function_var() {
-    let run = run!(r#"
+    let run = run!(
+        r#"
     fn greet(name:String,home_town:String?){
         if home_town==null {
             
@@ -591,7 +597,8 @@ fn optinal_function_var() {
     }
     let mary = greet("mary");
     return mary+" and "+greet("john","kansas city");
-"#);
+"#
+    );
     assert_eq!(
         Ok(Some(Value::String(
             "hi mary and hi john from kansas city".to_string()
@@ -607,8 +614,7 @@ fn test_group_var_assign() {
 
 #[test]
 fn test_group_extend() {
-    let r =
-        run!("group X{int;String;} extend group X{bool;}  let a:X = 0; a=\"hello\"; a=true;");
+    let r = run!("group X{int;String;} extend group X{bool;}  let a:X = 0; a=\"hello\"; a=true;");
     assert!(r.is_ok())
 }
 #[test]
@@ -621,6 +627,32 @@ fn test_group_var_assign_type_not_in_group() {
 fn string_multiply() {
     let r = run!(r#" return "n"*2;  "#);
     assert_eq!(Ok(Some(Value::String("nn".to_string()))), r);
+}
+
+#[test]
+fn test_and_op_both_true() {
+    let r = run!("return true&&true;");
+    assert_eq!(Ok(Some(Value::Bool(true))), r);
+}
+#[test]
+fn test_and_op_one_false() {
+    let r = run!("return false&&true;");
+    assert_eq!(Ok(Some(Value::Bool(false))), r);
+}
+#[test]
+fn test_or_op_both_true() {
+    let r = run!("return true||true;");
+    assert_eq!(Ok(Some(Value::Bool(true))), r);
+}
+#[test]
+fn test_or_op_one_true() {
+    let r = run!("return true||false;");
+    assert_eq!(Ok(Some(Value::Bool(true))), r);
+}
+#[test]
+fn test_or_op_both_false() {
+    let r = run!("return false&&false;");
+    assert_eq!(Ok(Some(Value::Bool(false))), r);
 }
 
 #[test]

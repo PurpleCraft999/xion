@@ -7,7 +7,7 @@ use std::error::Error;
 use std::fmt::{Debug, Display};
 
 use crate::Value;
-use crate::ast::{MathSign, Node};
+use crate::ast::{BoolOp, MathSign, Node};
 use crate::ast::{Node::*, VariableAttributes};
 use crate::class::{ClassDefinitionError, ClassPath, RuntimeClass, instantiate};
 use crate::functions::{FunctionHeader, FunctionReturn, NonNativeFunction};
@@ -52,7 +52,7 @@ impl Runtime {
             } => {
                 let ty = self.parse_type(var_type.ty.as_deref())?;
 
-                let value = self.eval(*value)?.ok_or(RuntimeError::RequireValue)?;
+                let value = self.eval_expect_value(*value)?;
 
                 let var = Variable::with_attributes(
                     value,
@@ -77,7 +77,7 @@ impl Runtime {
             //     "cannot get variable \"{var}\""
             // )))
             VarReasign { name, new_value } => {
-                let new_value = self.eval(*new_value)?.ok_or(RuntimeError::RequireValue)?;
+                let new_value = self.eval_expect_value(*new_value)?;
                 // self.get_current_scope_mut()
                 //     .with_var_mut(&name, |v| v.reassign_value(new_value))
                 //     .ok_or(RuntimeError::DoesNotExist(format!(
@@ -129,7 +129,7 @@ impl Runtime {
             BoolLiteral(b) => Ok(Some(Value::Bool(b))),
             Node::Return(value) => {
                 let value = if let Some(value) = value {
-                    FunctionReturn::Value(self.eval(*value)?.ok_or(RuntimeError::RequireValue)?)
+                    FunctionReturn::Value(self.eval_expect_value(*value)?)
                 } else {
                     FunctionReturn::NoReturnValue
                 };
@@ -138,19 +138,16 @@ impl Runtime {
                 Ok(None)
             }
             Math { left, op, right } => {
-                let left = self.eval(*left)?.ok_or(RuntimeError::RequireValue)?;
-                let right = self.eval(*right)?.ok_or(RuntimeError::RequireValue)?;
-                // if let Some(left) = left
-                //     && let Some(right) = right
-                {
-                    let value = match op {
-                        MathSign::Plus => left.add(&right),
-                        MathSign::Minus => left.sub(&right),
-                        MathSign::Multiply => left.mul(&right),
-                        MathSign::Division => left.div(&right),
-                    };
-                    value.map(Some).map_err(RuntimeError::MathError)
-                }
+                let left = self.eval_expect_value(*left)?;
+                let right = self.eval_expect_value(*right)?;
+
+                let value = match op {
+                    MathSign::Plus => left.add(&right),
+                    MathSign::Minus => left.sub(&right),
+                    MathSign::Multiply => left.mul(&right),
+                    MathSign::Division => left.div(&right),
+                };
+                value.map(Some).map_err(RuntimeError::MathError)
             }
             ArrayLiteral(vec) => Ok(Some(Value::Array(Array(self.eval_list(vec)?)))),
             MethodCall {
@@ -189,7 +186,7 @@ impl Runtime {
                 field_name,
                 new_value,
             } => {
-                let new_value = self.eval(*new_value)?.ok_or(RuntimeError::RequireValue)?;
+                let new_value = self.eval_expect_value(*new_value)?;
                 self.get_scope_manager_mut()
                     .get_var_mut(&var_name)?
                     .get_value_mut()
@@ -198,7 +195,7 @@ impl Runtime {
                 Ok(None)
             }
             If { condition, body } => {
-                let condition = self.eval(*condition)?.ok_or(RuntimeError::RequireValue)?;
+                let condition = self.eval_expect_value(*condition)?;
                 if let Some(b) = condition.to_bool() {
                     if b && let Some(return_value) = self.run(&body)?.return_value {
                         self.get_scope_manager_mut().set_return_value(return_value);
@@ -234,7 +231,7 @@ impl Runtime {
                             value.invoke_method(&name, runtime.eval_list(arguments)?, runtime)
                         }
                         CallChain { item: func, other } => {
-                            // let value = runtime.eval(*func)?.ok_or(RuntimeError::RequireValue)?;
+                            // let value = runtime.eval(*func)?;
 
                             let value = eval_other_node(value, *func, runtime)?
                                 .ok_or(RuntimeError::RequireValue)?;
@@ -264,11 +261,27 @@ impl Runtime {
                     }
                 }
 
-                let value = self.eval(*func)?.ok_or(RuntimeError::RequireValue)?;
+                let value = self.eval_expect_value(*func)?;
 
                 eval_other_node(value, *other, self)
             }
-            BoolOp { left, op, right }=>Ok(None),
+            Node::BoolOp { left, op, right } => {
+                let mut convert = |node: Box<Node>| -> Result<bool, RuntimeError> {
+                    let value = self.eval_expect_value(*node)?;
+                    value.to_bool().ok_or(RuntimeError::TypeError {
+                        actual_value: value.value_type(),
+                        expected_value: ValueType::Bool,
+                    })
+                };
+
+                let left = convert(left)?;
+                let right = convert(right)?;
+
+                match op {
+                    BoolOp::And => Ok(Some(Value::Bool(left && right))),
+                    BoolOp::Or => Ok(Some(Value::Bool(left || right))),
+                }
+            }
             NewLine => Ok(None),
             FunctionHeader(_) => Ok(None),
             //these are early eval
@@ -278,6 +291,9 @@ impl Runtime {
             | CreateGroup { .. }
             | ExtendGroup { .. } => Ok(None),
         }
+    }
+    fn eval_expect_value(&mut self, node: Node) -> Result<Value, RuntimeError> {
+        self.eval(node)?.ok_or(RuntimeError::RequireValue)
     }
     fn early_eval(&mut self, node: Node) -> Result<(), RuntimeError> {
         match node {

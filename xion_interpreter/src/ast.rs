@@ -149,7 +149,9 @@ impl AstBuilder {
     {
         let node: Result<Node, AstError> = match token {
             NumberLiteral(_) | Name(_) | StringLiteral(_) | LeftParen | Minus | BoolLiteral(_)
-            | Null |LessThan|LessThanEqual|GreaterThan|GreaterThanEqual|And|Or => pratt_parser::parse_expression(self, 0, token, end_token.into()),
+            | Null | LessThan | LessThanEqual | GreaterThan | GreaterThanEqual | And | Or => {
+                pratt_parser::parse_expression(self, 0, token, end_token.into())
+            }
             Return => self.parse_return(),
             Import => self.parse_import(),
             If => self.parse_if_statement(),
@@ -162,11 +164,11 @@ impl AstBuilder {
                 self.line += 1;
                 return Ok(Node::NewLine);
             }
-            Not=>unimplemented!("the not operator"),
+            Not => unimplemented!("the not operator"),
             LeftBrace | RightBrace | RightParen | SemiColon | Comma | Colon | WhiteSpace
             | Equals | EOF | Class | Plus | Asterisk | RightBracket | Division | Dot | IsEqual
-            | NotEqual | Static | QuestionMark  | ThinArrow | At | Group
-            | Extend => {
+            | NotEqual | Static | QuestionMark | ThinArrow | At | Group | Extend | Pipe
+            | Ampersand => {
                 error!("unexpected token while parsing expresion: {:?}", token);
                 Err(AstError::unexpeced_token(
                     "Number,name,string,bool,return,import,if,let,fn,-,[,(,",
@@ -601,11 +603,11 @@ pub enum Node {
         name: String,
         body: Vec<Node>,
     },
-    BoolOp{
-        left:Box<Node>,
-        op:BoolOp,
-        right:Box<Node>,
-    }
+    BoolOp {
+        left: Box<Node>,
+        op: BoolOp,
+        right: Box<Node>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -638,23 +640,25 @@ pub struct FunctionHeader {
     pub ret_type: AstType,
 }
 
-#[derive(Debug, Clone,PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum MathSign {
     Plus,
     Minus,
     Multiply,
     Division,
 }
-#[derive(Debug, Clone,PartialEq)]
-pub enum BoolOp{
+#[derive(Debug, Clone, PartialEq)]
+pub enum BoolOp {
+    And,
+    Or,
+}
+#[derive(Debug, Clone, PartialEq)]
+pub enum CompareOp {
     GreaterThan,
     GreaterThanEqual,
     LessThan,
     LessThanEqual,
-    And,
-    Or,
 }
-
 
 ///based on https://github.com/jdvillal/parser
 mod pratt_parser {
@@ -662,7 +666,7 @@ mod pratt_parser {
 
     use super::Node;
     use crate::{
-        ast::{AstBuilder, AstError, MathSign},
+        ast::{AstBuilder, AstError, BoolOp, MathSign},
         lexer::Token::{self},
     };
 
@@ -807,13 +811,29 @@ mod pratt_parser {
                         right: Box::new(parse_expression(lexer, 0, next, end_token)?),
                     });
                 }
-                // Some(Token::And)=>{},
-                // Some(Token::Or)=>{},
+                Some(Token::And) => {
+                    lexer.next()?;
+                    let next = lexer.next()?;
+                    return Ok(Node::BoolOp {
+                        left: Box::new(lhs),
+                        op: BoolOp::And,
+                        right: Box::new(parse_expression(lexer, 0, next, end_token)?),
+                    });
+                }
+                Some(Token::Or) => {
+                    lexer.next()?;
+                    let next = lexer.next()?;
+                    return Ok(Node::BoolOp {
+                        left: Box::new(lhs),
+                        op: BoolOp::Or,
+                        right: Box::new(parse_expression(lexer, 0, next, end_token)?),
+                    });
+                }
                 // Some(Token::LessThan)=>{},
                 // Some(Token::LessThanEqual)=>{},
                 // Some(Token::GreaterThan)=>{},
                 // Some(Token::GreaterThanEqual)=>{
-                    
+
                 // }
                 Some(t) => {
                     error!("unexpeced operator: {:?}", t);

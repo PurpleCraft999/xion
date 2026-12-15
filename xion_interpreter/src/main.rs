@@ -18,6 +18,7 @@ fn main() {
     #[cfg(not(debug_assertions))]
     {
         let args: Vec<_> = std::env::args().collect();
+
         main_file = match args.get(1) {
             Some(s) => s.to_string(),
             None => {

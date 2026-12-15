@@ -183,6 +183,8 @@ pub enum Token {
     And,
     Or,
     Not,
+    Pipe,
+    Ampersand,
 }
 
 impl Token {
@@ -228,9 +230,11 @@ impl Token {
             '?' => QuestionMark,
             '\n' => NewLine,
             '@' => At,
-            '<'=>LessThan,
-            '>'=>GreaterThan,
-            '!'=>Not,
+            '<' => LessThan,
+            '>' => GreaterThan,
+            '!' => Not,
+            '|' => Pipe,
+            '&' => Ampersand,
             whitespace if is_whitespace(whitespace) => WhiteSpace,
             _ => return None,
         };
@@ -241,10 +245,10 @@ impl Token {
             ('=', '=') => IsEqual,
             ('!', '=') => NotEqual,
             ('-', '>') => ThinArrow,
-            ('<','=')=>LessThanEqual,
-            ('>','=')=>GreaterThanEqual,
-            ('&','&')=>And,
-            ('|','|')=>Or,
+            ('<', '=') => LessThanEqual,
+            ('>', '=') => GreaterThanEqual,
+            ('&', '&') => And,
+            ('|', '|') => Or,
             _ => return None,
         };
         Some(token)
@@ -260,8 +264,10 @@ impl Token {
             EOF => 0,
             LeftBrace | RightBrace | LeftBracket | RightBracket | SemiColon | Colon | Comma
             | Equals | LeftParen | RightParen | Plus | Minus | Asterisk | Division | Dot
-            | NewLine | WhiteSpace | QuestionMark  | At | Not|LessThan|GreaterThan => 1,
-            Fn | If | IsEqual | NotEqual | ThinArrow |LessThanEqual|GreaterThanEqual|And|Or=> 2,
+            | NewLine | WhiteSpace | QuestionMark | At | Not | LessThan | GreaterThan
+            | Ampersand | Pipe => 1,
+            Fn | If | IsEqual | NotEqual | ThinArrow | LessThanEqual | GreaterThanEqual | And
+            | Or => 2,
             Let => 3,
             BoolLiteral(true) | Null => 4,
             BoolLiteral(false) | Class | Group => 5,

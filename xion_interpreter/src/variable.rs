@@ -50,7 +50,7 @@ impl Variable {
                 actual_value: value.value_type(),
             })
         } else {
-            Ok(variable_type.ty.convert_value(value))
+            Ok(variable_type.convert_value(value))
         }
     }
 
@@ -119,6 +119,8 @@ impl VariableType {
             (Self::Bool, Value::Bool(_)) => true,
             (Self::Float, Value::Float(_)) => true,
             (Self::Int, Value::Int(_)) => true,
+            (Self::Float,Value::Int(_)) =>true,
+            (Self::Int,Value::Bool(_))=>true,
             (Self::Object(s), Value::Object(c)) => *s == *c.class(),
             (Self::Class(c), Value::Class(o)) => c == o,
             (Self::Group(g), other) => g.has_type(&other.type_string()),

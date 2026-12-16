@@ -3,13 +3,7 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::{ToTokens, format_ident, quote};
 use std::{collections::HashMap, fs};
 use syn::{
-    Block,
-    Expr::{self},
-    Fields, GenericArgument, Ident, ImplItem, ImplItemFn, Item, ItemEnum, ItemFn, ItemImpl,
-    ItemMod, ItemStruct, LitStr, Path, PathArguments, ReturnType, Token, Type,
-    parse::{Parse, ParseStream},
-    parse_macro_input, parse_quote,
-    punctuated::Punctuated,
+    Block, Expr::{self}, Fields, GenericArgument, Ident, ImplItem, ImplItemFn, Item, ItemEnum, ItemFn, ItemImpl, ItemMod, ItemStruct, LitStr, Path, PathArguments, ReturnType, Token, Type, parse::{Parse, ParseStream}, parse_macro_input, parse_quote, punctuated::Punctuated,
 };
 
 #[proc_macro_attribute]
@@ -64,14 +58,14 @@ pub fn lib(_attr: TokenStream, stream: TokenStream) -> TokenStream {
     }
     let (_, content) = stream.content.as_mut().expect("must have body");
     content.push(Item::Use(parse_quote!(
-        use std::rc::Rc;
+        use std::{rc::Rc,io::{Write as _,BufRead as _}};
     )));
     content.push(Item::Use(parse_quote!(
         use crate::{
             functions::{NativeFunction, FunctionHeader},
             // class::{NativeClass, NativeClassInstance, Static},
             ast::VariableAttributes,
-            runtime::{RuntimeError, RuntimeType},
+            runtime::{RuntimeError, RuntimeType,Api},
             variable::{Variable, ToVariable, VariableType},
             value::{FromValue, Value, Array},
         };
@@ -196,6 +190,7 @@ fn get_inner_types(ty: &Type, name: &str) -> Option<Vec<Type>> {
 struct ParsedFunction {
     args: Vec<TokenStream2>,
     length_check: TokenStream2,
+    function_call:TokenStream2,
     handle_return: TokenStream2,
     xion_name: TokenStream2,
 }
@@ -211,7 +206,7 @@ fn parse_function(
     let mut skip_length_check = false;
     let mut min_args = 0usize;
     let mut max_args = 0usize;
-
+    // let mut special_args = 0usize;
     let get_inner_type_from = get_inner_type;
     let fn_name_code = if let Some(name) = &attr.function_name {
         let name = format_ident!("{}", name.value());
@@ -228,7 +223,9 @@ fn parse_function(
         let ident = &pat_ident.ident;
         arg_names.push(ident);
         skip_length_check = true;
+        
 
+        
         let inner_str = quote!(#inner_ty).to_string();
         if inner_str == "Value" {
             // If it's explicitly Vec<Value>, pass the entire args vector directly
@@ -244,13 +241,32 @@ fn parse_function(
             });
         }
     }
+
+    let mut skip_normal_vars = false;
+    let mut uses_api = false;
     if !skip_length_check && !input_fn.sig.inputs.is_empty() {
         for (i, arg) in input_fn.sig.inputs.iter().enumerate() {
             if let syn::FnArg::Typed(pat_type) = arg {
                 let ty = &pat_type.ty;
                 if let syn::Pat::Ident(pat_ident) = &*pat_type.pat {
                     let ident = &pat_ident.ident;
+
+
+                    let ty_str = quote! {#ty}.to_string();
+                    if  ty_str == "& mut Api" ||ty_str =="& Api"{
+                        // special_args+=1;
+                        uses_api=true;
+                        skip_normal_vars=true;
+                        continue;
+                    } 
+
+                    if skip_normal_vars{
+                        panic!("cannot have normal params after special ones");
+                    }
+                    
                     arg_names.push(ident);
+
+                    
                     max_args += 1;
 
                     if let Some(inner_ty) = get_inner_type_from(ty, "Option") {
@@ -281,7 +297,7 @@ fn parse_function(
             }
         }
     }
-
+    //special args arent in the vec and dont need to count
     let num_args = arg_names.len();
 
     let fn_name_str = fn_name.to_string().to_token_stream();
@@ -289,7 +305,7 @@ fn parse_function(
         quote! {}
     } else {
         quote! {
-            if args.len() < #min_args || args.len()>#max_args {
+            if #num_args < #min_args || #num_args>#max_args {
                 return Err(RuntimeError::FnCallArgLengthMixMatch {function_name:#fn_name_str.to_string() ,expected: #num_args, found: args.len() });
             }
         }
@@ -299,16 +315,26 @@ fn parse_function(
     } else {
         quote! {}
     };
+    let api = if uses_api{
+        let comma = if num_args==0{
+                quote! {}
+            } else{
+                quote! {,}
+                };
+        quote! {#comma api}
+    } else{
+        quote! {}
+    };
+    
+    let func_call = quote! {let res = #this #fn_name(#(#arg_names),*#api);};
     let return_handling = match &input_fn.sig.output {
         ReturnType::Default => {
             quote! {
-                #this #fn_name(#(#arg_names),*);
                 Ok(None)
             }
         }
         ReturnType::Type(_, ty) if get_inner_type_from(ty, "Option").is_some() => {
             quote! {
-                let res = #this #fn_name(#(#arg_names),*);
                 match res {
                     Some(val) => Ok(Some(Value::from(val))),
                     None => Ok(Some(Value::Null)),
@@ -334,7 +360,6 @@ fn parse_function(
             };
 
             quote! {
-                let res = #this #fn_name(#(#arg_names),*);
 
                 match res{
                     Ok(res) => Ok(#ret_handle),
@@ -345,7 +370,6 @@ fn parse_function(
 
         ReturnType::Type(_, _ty) => {
             quote! {
-                let res = #this #fn_name(#(#arg_names),*);
                 Ok(Some(Value::from(res)))
             }
         }
@@ -353,6 +377,7 @@ fn parse_function(
     ParsedFunction {
         args: arg_extractions,
         length_check,
+        function_call:func_call,
         handle_return: return_handling,
         xion_name: fn_name_code,
     }
@@ -374,6 +399,7 @@ pub fn native_function(attr: TokenStream, item: TokenStream) -> TokenStream {
         args,
         length_check,
         handle_return: return_handling,
+        function_call,
         xion_name: _,
     } = parse_function(&input_fn, fn_name, &attr, false);
 
@@ -389,12 +415,12 @@ pub fn native_function(attr: TokenStream, item: TokenStream) -> TokenStream {
         // }
 
         impl NativeFunction for #struct_name {
-            fn call(&self, args: Vec<Value>) -> Result<Option<Value>, RuntimeError> {
+            fn call(&self, args: Vec<Value>,api:&mut Api) -> Result<Option<Value>, RuntimeError> {
                 #length_check
 
                 // 2. Extract and type-check arguments dynamically
                 #(#args)*
-
+                #function_call
                 #return_handling
             }
             fn has_header(&self,header:&FunctionHeader)->bool{
@@ -696,6 +722,7 @@ pub fn instance_method(attr: TokenStream, item: TokenStream) -> TokenStream {
         args,
         length_check,
         handle_return,
+        function_call,
         xion_name: name,
     } = parse_function(&input_fn, &fn_name, &attr, true);
 
@@ -709,7 +736,7 @@ pub fn instance_method(attr: TokenStream, item: TokenStream) -> TokenStream {
             #length_check
 
             #(#args)*
-
+            #function_call
             #handle_return
 
         }

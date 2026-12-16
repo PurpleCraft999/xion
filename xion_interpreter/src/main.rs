@@ -39,13 +39,12 @@ fn main() {
 
     let mut runtime = Runtime::main().unwrap();
 
-    debug!("{runtime:?}");
-    match runtime.run_inner(
+    // debug!("{runtime:?}");
+    if let Err(e) =  runtime.run_inner(
         &nodes.nodes,
         xion_interpreter::scope::ScopeKind::Global,
         true,
     ) {
-        Ok(_) => (),
-        Err(e) => println!("interpreter error: {e}"),
+       println!("interpreter error: {e}")
     }
 }

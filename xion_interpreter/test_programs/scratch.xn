@@ -1,3 +1,4 @@
-let s = ;
+import io;
+print("input: ","");
 
-print(s&&true);
+print(input());

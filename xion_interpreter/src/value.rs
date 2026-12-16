@@ -183,20 +183,6 @@ impl Value {
     ) -> RuntimeReturn {
         match self {
             Value::Object(obj) => obj.invoke_method(method_name, args, scope),
-            // Value::String(str) => {
-            // let args = {
-            //     let mut base = vec![Value::from(str.clone())];
-            //     base.extend(args);
-            //     base
-            // };
-            // use xion_std::string::*;
-            // match method_name {
-            //     "len" => LenFn.call(args),
-            //     _ => Err(RuntimeError::DoesNotExist(format!(
-            //         "method {method_name} does not exist for string"
-            //     ))),
-            // }
-            // }
             Value::Group(g, v) => {
                 let group = scope
                     .get_scope_manager()

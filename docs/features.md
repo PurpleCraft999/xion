@@ -48,8 +48,8 @@ constructor with args
 
 Dog(breed:"Husky",age:4);
 
-
-
-
 ```
+
+Any is not nullable by defualt
+a type of ? is Any?
 

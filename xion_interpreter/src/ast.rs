@@ -608,6 +608,11 @@ pub enum Node {
         op: BoolOp,
         right: Box<Node>,
     },
+    CompOp{
+        left:Box<Node>,
+        op:CompareOp,
+        right:Box<Node>,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -666,8 +671,7 @@ mod pratt_parser {
 
     use super::Node;
     use crate::{
-        ast::{AstBuilder, AstError, BoolOp, MathSign},
-        lexer::Token::{self},
+        ast::{AstBuilder, AstError, BoolOp, CompareOp, MathSign}, lexer::Token::{self},
     };
 
     fn infix_binding_power(op: &MathSign) -> (u8, u8) {
@@ -785,6 +789,15 @@ mod pratt_parser {
                 break;
             }
 
+            macro_rules! rhs {
+                () => {{
+                    lexer.next()?;
+                    let right = lexer.next()?;
+                    Box::new(parse_expression(lexer, 0, right, end_token)?)
+                }};
+            }
+            
+
             let op = match peek {
                 Some(Token::RightParen)
                 | None
@@ -796,40 +809,32 @@ mod pratt_parser {
                 Some(Token::Asterisk) => MathSign::Multiply,
                 Some(Token::Division) => MathSign::Division,
                 Some(Token::IsEqual) => {
-                    lexer.next()?;
-                    let next = lexer.next()?;
                     return Ok(Node::IsEqual {
                         left: Box::new(lhs),
-                        right: Box::new(parse_expression(lexer, 0, next, end_token)?),
+                        right: rhs!(),
                     });
                 }
                 Some(Token::NotEqual) => {
-                    lexer.next()?;
-                    let next = lexer.next()?;
                     return Ok(Node::NotEqual {
                         left: Box::new(lhs),
-                        right: Box::new(parse_expression(lexer, 0, next, end_token)?),
+                        right: rhs!(),
                     });
                 }
                 Some(Token::And) => {
-                    lexer.next()?;
-                    let next = lexer.next()?;
                     return Ok(Node::BoolOp {
                         left: Box::new(lhs),
                         op: BoolOp::And,
-                        right: Box::new(parse_expression(lexer, 0, next, end_token)?),
+                        right: rhs!(),
                     });
                 }
                 Some(Token::Or) => {
-                    lexer.next()?;
-                    let next = lexer.next()?;
                     return Ok(Node::BoolOp {
                         left: Box::new(lhs),
                         op: BoolOp::Or,
-                        right: Box::new(parse_expression(lexer, 0, next, end_token)?),
+                        right: rhs!(),
                     });
                 }
-                // Some(Token::LessThan)=>{},
+                Some(Token::LessThan)=>{return Ok(Node::CompOp { left: Box::new(lhs), op: CompareOp::LessThan, right: rhs!() })},
                 // Some(Token::LessThanEqual)=>{},
                 // Some(Token::GreaterThan)=>{},
                 // Some(Token::GreaterThanEqual)=>{

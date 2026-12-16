@@ -1,3 +1,8 @@
+
+
+#[path = "runtime_api.rs"]
+mod runtime_api;
+pub use runtime_api::Api as Api;
 use crate::group::{Group, GroupId};
 use crate::scope::{Scope, ScopeKind, ScopeManager};
 use crate::variable::{Variable, VariableType};
@@ -6,6 +11,8 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::fmt::{Debug, Display};
 
+
+
 use crate::Value;
 use crate::ast::{BoolOp, MathSign, Node};
 use crate::ast::{Node::*, VariableAttributes};
@@ -13,18 +20,19 @@ use crate::class::{ClassDefinitionError, ClassPath, RuntimeClass, instantiate};
 use crate::functions::{FunctionHeader, FunctionReturn, NonNativeFunction};
 use crate::value::{Array, ValueType, vec_to_string};
 pub type RuntimeReturn = Result<Option<Value>, RuntimeError>;
-// #[deprecated    ]
-#[derive(Debug)]
+
 pub struct Runtime {
     scope_manager: ScopeManager,
+    api:Api,
 }
 impl Runtime {
     pub fn main() -> Result<Self, RuntimeError> {
-        // use crate::xion_std::Std;
         let mut scope_manager = ScopeManager::new();
         scope_manager.add_library("lang")?;
 
-        Ok(Self { scope_manager })
+        let api = Api::default();
+        
+        Ok(Self { scope_manager,api })
     }
 
     pub fn get_current_scope_mut(&mut self) -> &mut Scope {
@@ -38,6 +46,12 @@ impl Runtime {
     }
     pub fn get_scope_manager(&self) -> &ScopeManager {
         &self.scope_manager
+    }
+    pub fn api_mut(&mut self)->&mut Api{
+        &mut self.api
+    }
+    pub fn api(&self)->&Api{
+        &self.api
     }
 
     pub fn eval(&mut self, node: Node) -> RuntimeReturn {
@@ -275,13 +289,20 @@ impl Runtime {
                 };
 
                 let left = convert(left)?;
-                let right = convert(right)?;
 
-                match op {
-                    BoolOp::And => Ok(Some(Value::Bool(left && right))),
-                    BoolOp::Or => Ok(Some(Value::Bool(left || right))),
-                }
+                Ok(Some(match op {
+                    BoolOp::And => Value::Bool(left && convert(right)?),
+                    BoolOp::Or => Value::Bool(left || convert(right)?),
+                }))
             }
+            Node::CompOp { .. } =>{ 
+                Err(RuntimeError::Unimplemented("comparisons".to_string()))
+                // let left = self.eval_expect_value(*left)?;
+                // let right = self.eval_expect_value(*right)?;
+                // match op {
+                //     CompareOp::LessThan => Ok(Some(left<right)),
+                // }
+            },
             NewLine => Ok(None),
             FunctionHeader(_) => Ok(None),
             //these are early eval
@@ -592,6 +613,9 @@ impl RuntimeType {
     pub fn can_accept(&self, value: &Value) -> bool {
         self.ty.can_accept(value) || (self.nullable && value == &Value::Null)
     }
+    pub fn convert_value(&self, value: Value) -> Value {
+        self.ty.convert_value(value)
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -620,6 +644,7 @@ pub enum RuntimeError {
         found: usize,
     },
     GroupErrDefineTypeAfterFunctions,
+    Unimplemented(String),
     IoError(RuntimeIoError),
 }
 #[derive(Debug)]
@@ -686,6 +711,7 @@ impl Display for RuntimeError {
                 write!(f, "a type was defined after a function in a group")
             }
             RuntimeError::IoError(e) => write!(f, "interpreter ran into an io error {e:?}"),
+            RuntimeError::Unimplemented(msg)=>write!(f,"feature {msg} is not currently implemented"),
         }
     }
 }

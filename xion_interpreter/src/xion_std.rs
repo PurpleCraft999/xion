@@ -2,10 +2,16 @@ use xion_interpreter_proc_macros::lib;
 
 #[lib]
 mod lang {
+    use crate::runtime::RuntimeIoError;
+
     // use super::*;
     #[native_function]
-    fn print(value: Value, mut end: Option<String>) {
-        print!("{value}{}", end.get_or_insert("\n".to_string()))
+    fn print(value: Value, mut end: Option<String>, api: &mut Api) -> Result<(), RuntimeError> {
+        write!(api.out, "{value}{}", end.get_or_insert("\n".to_string()))
+            .map_err(RuntimeIoError)
+            .map_err(RuntimeError::IoError)?;
+        api.out.flush().map_err(|e|RuntimeError::IoError(RuntimeIoError(e)))?;
+        Ok(())
     }
     ///calls to_string on input
     #[native_function("str")]
@@ -23,13 +29,14 @@ mod lang {
     }
 }
 #[lib]
-mod io {
+pub mod io {
+
     use crate::runtime::RuntimeIoError;
 
     #[native_function]
-    fn input() -> Result<String, RuntimeError> {
+    pub fn input(api: &mut Api) -> Result<String, RuntimeError> {
         let mut out = String::new();
-        match std::io::stdin().read_line(&mut out) {
+        match api.input.read_line(&mut out) {
             Ok(_) => (),
             Err(err) => return Err(RuntimeError::IoError(RuntimeIoError(err))),
         }

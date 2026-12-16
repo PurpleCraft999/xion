@@ -40,11 +40,11 @@ fn main() {
     let mut runtime = Runtime::main().unwrap();
 
     // debug!("{runtime:?}");
-    if let Err(e) =  runtime.run_inner(
+    if let Err(e) = runtime.run_inner(
         &nodes.nodes,
         xion_interpreter::scope::ScopeKind::Global,
         true,
     ) {
-       println!("interpreter error: {e}")
+        println!("interpreter error: {e}")
     }
 }

@@ -1,17 +1,13 @@
-
-
 #[path = "runtime_api.rs"]
 mod runtime_api;
-pub use runtime_api::Api as Api;
 use crate::group::{Group, GroupId};
 use crate::scope::{Scope, ScopeKind, ScopeManager};
 use crate::variable::{Variable, VariableType};
 use log::debug;
+pub use runtime_api::Api;
 use std::collections::HashMap;
 use std::error::Error;
 use std::fmt::{Debug, Display};
-
-
 
 use crate::Value;
 use crate::ast::{BoolOp, MathSign, Node};
@@ -23,7 +19,7 @@ pub type RuntimeReturn = Result<Option<Value>, RuntimeError>;
 
 pub struct Runtime {
     scope_manager: ScopeManager,
-    api:Api,
+    api: Api,
 }
 impl Runtime {
     pub fn main() -> Result<Self, RuntimeError> {
@@ -31,8 +27,8 @@ impl Runtime {
         scope_manager.add_library("lang")?;
 
         let api = Api::default();
-        
-        Ok(Self { scope_manager,api })
+
+        Ok(Self { scope_manager, api })
     }
 
     pub fn get_current_scope_mut(&mut self) -> &mut Scope {
@@ -47,10 +43,10 @@ impl Runtime {
     pub fn get_scope_manager(&self) -> &ScopeManager {
         &self.scope_manager
     }
-    pub fn api_mut(&mut self)->&mut Api{
+    pub fn api_mut(&mut self) -> &mut Api {
         &mut self.api
     }
-    pub fn api(&self)->&Api{
+    pub fn api(&self) -> &Api {
         &self.api
     }
 
@@ -295,14 +291,14 @@ impl Runtime {
                     BoolOp::Or => Value::Bool(left || convert(right)?),
                 }))
             }
-            Node::CompOp { .. } =>{ 
+            Node::CompOp { .. } => {
                 Err(RuntimeError::Unimplemented("comparisons".to_string()))
                 // let left = self.eval_expect_value(*left)?;
                 // let right = self.eval_expect_value(*right)?;
                 // match op {
                 //     CompareOp::LessThan => Ok(Some(left<right)),
                 // }
-            },
+            }
             NewLine => Ok(None),
             FunctionHeader(_) => Ok(None),
             //these are early eval
@@ -711,7 +707,9 @@ impl Display for RuntimeError {
                 write!(f, "a type was defined after a function in a group")
             }
             RuntimeError::IoError(e) => write!(f, "interpreter ran into an io error {e:?}"),
-            RuntimeError::Unimplemented(msg)=>write!(f,"feature {msg} is not currently implemented"),
+            RuntimeError::Unimplemented(msg) => {
+                write!(f, "feature {msg} is not currently implemented")
+            }
         }
     }
 }

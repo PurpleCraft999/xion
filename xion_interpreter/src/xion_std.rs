@@ -10,7 +10,9 @@ mod lang {
         write!(api.out, "{value}{}", end.get_or_insert("\n".to_string()))
             .map_err(RuntimeIoError)
             .map_err(RuntimeError::IoError)?;
-        api.out.flush().map_err(|e|RuntimeError::IoError(RuntimeIoError(e)))?;
+        api.out
+            .flush()
+            .map_err(|e| RuntimeError::IoError(RuntimeIoError(e)))?;
         Ok(())
     }
     ///calls to_string on input
@@ -23,7 +25,7 @@ mod lang {
         Some(match input {
             Value::Bool(b) => b as int,
             Value::Int(i) => i,
-            Value::Float(f) => f.round() as int,
+            Value::Float(f) => f.floor() as int,
             _ => return None,
         })
     }

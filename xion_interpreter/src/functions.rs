@@ -3,7 +3,11 @@ use std::rc::Rc;
 use log::warn;
 
 use crate::{
-    Value, ast::{Node, VariableAttributes}, runtime::{Api, Runtime, RuntimeError, RuntimeType}, scope::ScopeKind, variable::Variable,
+    Value,
+    ast::{Node, VariableAttributes},
+    runtime::{Api, Runtime, RuntimeError, RuntimeType},
+    scope::ScopeKind,
+    variable::Variable,
 };
 
 #[derive(Debug, Clone)]
@@ -15,7 +19,7 @@ impl Function {
     pub fn call(&self, args: Vec<Value>, scope: &mut Runtime) -> crate::runtime::RuntimeReturn {
         match self {
             Self::NonNative(f) => f.call(args, scope),
-            Self::Native(f) => f.call(args,scope.api_mut()),
+            Self::Native(f) => f.call(args, scope.api_mut()),
         }
     }
     pub fn has_header(&self, header: &FunctionHeader) -> bool {
@@ -28,7 +32,7 @@ impl Function {
 }
 
 pub trait NativeFunction: std::fmt::Debug + Send + Sync {
-    fn call(&self, args: Vec<Value>,api:&mut Api) -> Result<Option<Value>, RuntimeError>;
+    fn call(&self, args: Vec<Value>, api: &mut Api) -> Result<Option<Value>, RuntimeError>;
     ///currently just returns false
     fn has_header(&self, header: &FunctionHeader) -> bool;
 }

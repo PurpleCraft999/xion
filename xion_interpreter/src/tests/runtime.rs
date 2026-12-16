@@ -1,6 +1,9 @@
 use std::io::{Seek, Write};
 
-use crate::{ast::{AstType, VariableAttributes}, xion_std};
+use crate::{
+    ast::{AstType, VariableAttributes},
+    xion_std,
+};
 
 use super::*;
 
@@ -25,8 +28,7 @@ macro_rules! run {
     ($p:tt) => {
         run(lex_and_build_ast($p).unwrap().nodes).0
     };
-    
-    
+
     ($p:tt;Runtime) => {
         run(lex_and_build_ast($p).unwrap().nodes).1
     };
@@ -42,7 +44,6 @@ fn test_number_and_string_literals() {
     let result: Result<Option<Value>, RuntimeError> = run!(nodes:nodes);
     assert_eq!(result, Ok(None));
 }
-
 
 #[test]
 fn test_variable_declaration_and_reference() {
@@ -396,29 +397,26 @@ fn test_method_call() {
     assert_eq!(Ok(Some(Value::Int(1))), r);
 }
 #[test]
-fn print(){
+fn print() {
     let runtime = run!(r#"print("hello world");"#;Runtime);
-    assert!(&runtime.api().out=="hello world\n".as_bytes())
+    assert!(&runtime.api().out == "hello world\n".as_bytes())
 }
 #[test]
-fn input(){
+fn input() {
     let mut api = Api::default();
     api.input.write_all("hello_world\n".as_bytes()).unwrap();
     api.input.flush().unwrap();
     api.input.rewind().unwrap();
     let input = xion_std::io::input(&mut api).unwrap();
 
-
-    assert_eq!(input,"hello_world");
+    assert_eq!(input, "hello_world");
 }
-
 
 #[test]
-fn print_end_line_replaced(){
+fn print_end_line_replaced() {
     let runtime = run!(r#"print("hello world","!");"#;Runtime);
-    assert!(&runtime.api().out=="hello world!".as_bytes())
+    assert!(&runtime.api().out == "hello world!".as_bytes())
 }
-
 
 #[test]
 fn floating_point_math() {
@@ -684,9 +682,9 @@ fn test_or_op_both_false() {
     assert_eq!(Ok(Some(Value::Bool(false))), r);
 }
 #[test]
-fn multiple_and_ops(){
+fn multiple_and_ops() {
     let r = run!("return true&&true&&false;");
-    assert_eq!(Ok(Some(Value::Bool(false))),r)
+    assert_eq!(Ok(Some(Value::Bool(false))), r)
 }
 
 #[test]

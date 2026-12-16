@@ -608,11 +608,11 @@ pub enum Node {
         op: BoolOp,
         right: Box<Node>,
     },
-    CompOp{
-        left:Box<Node>,
-        op:CompareOp,
-        right:Box<Node>,
-    }
+    CompOp {
+        left: Box<Node>,
+        op: CompareOp,
+        right: Box<Node>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -671,7 +671,8 @@ mod pratt_parser {
 
     use super::Node;
     use crate::{
-        ast::{AstBuilder, AstError, BoolOp, CompareOp, MathSign}, lexer::Token::{self},
+        ast::{AstBuilder, AstError, BoolOp, CompareOp, MathSign},
+        lexer::Token::{self},
     };
 
     fn infix_binding_power(op: &MathSign) -> (u8, u8) {
@@ -796,7 +797,6 @@ mod pratt_parser {
                     Box::new(parse_expression(lexer, 0, right, end_token)?)
                 }};
             }
-            
 
             let op = match peek {
                 Some(Token::RightParen)
@@ -834,7 +834,13 @@ mod pratt_parser {
                         right: rhs!(),
                     });
                 }
-                Some(Token::LessThan)=>{return Ok(Node::CompOp { left: Box::new(lhs), op: CompareOp::LessThan, right: rhs!() })},
+                Some(Token::LessThan) => {
+                    return Ok(Node::CompOp {
+                        left: Box::new(lhs),
+                        op: CompareOp::LessThan,
+                        right: rhs!(),
+                    });
+                }
                 // Some(Token::LessThanEqual)=>{},
                 // Some(Token::GreaterThan)=>{},
                 // Some(Token::GreaterThanEqual)=>{

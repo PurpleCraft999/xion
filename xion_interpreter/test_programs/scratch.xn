@@ -1,4 +1,0 @@
-import io;
-print("input: ","");
-
-print(input());

@@ -21,7 +21,6 @@ impl Default for Api {
     }
 }
 
-
 #[cfg(test)]
 pub fn api_out_default() -> Vec<u8> {
     Vec::new()

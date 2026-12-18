@@ -12,6 +12,22 @@ use crate::{
 use crate::ast::VariableAttributes;
 use crate::runtime::RuntimeType;
 use crate::variable::{ToVariable, Variable, VariableType};
+
+macro_rules! compare_ops_function_gen {
+    ($name:ident $($op:tt)+) => {
+        pub fn $name(&self,other:&Self)->bool{
+            match (self,other){
+                (Self::Int(l),Self::Int(r))=> l $($op)+ r,
+                (Self::Float(l),Self::Float(r)) => l $($op)+ r,
+                (Self::Int(l),Self::Float(r)) => *l $($op)+ *r as i64,
+                //< causes issues with generics
+                (Self::Float(l),Self::Int(r)) => (*l as i64) $($op)+ *r,
+                _ => false
+            }
+        }
+    };
+}
+
 #[xion_interpreter_proc_macros::value_helper(f64 => Value::Int(e) {Ok(e as f64)})]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -155,6 +171,11 @@ impl Value {
             ),
         }
     }
+    compare_ops_function_gen!(less_than_equal <=);
+    compare_ops_function_gen!(less_than <);
+    compare_ops_function_gen!(greater_than >);
+    compare_ops_function_gen!(greater_than_equal >=);
+
     pub fn value_type(&self) -> ValueType {
         match self {
             Self::Array(_) => ValueType::Array,

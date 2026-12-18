@@ -279,11 +279,15 @@ impl Token {
             //use chars().count() because string length is in bytes not chars
             StringLiteral(str_lit) => str_lit.chars().count() as u32 + 2,
             NumberLiteral(int) => {
+                //ilog10 cant be <= 0
                 if *int > 0 {
+                    //formula for integer length
                     int.ilog10() + 1
                 } else if *int < 0 {
+                    //add one for the negative and one for the length
                     int.abs().ilog10() + 2
                 } else {
+                    //value must be `0` which is one char long
                     1
                 }
             }

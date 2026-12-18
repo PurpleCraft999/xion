@@ -314,7 +314,6 @@ impl AstBuilder {
             error!("unexpected token {:?} while parsing fn header", token);
             break;
         }
-        // let ret_ty = None;
         let ret_type = if self.peek() == Some(&ThinArrow) {
             self.next()?;
             self.parse_type()
@@ -841,11 +840,27 @@ mod pratt_parser {
                         right: rhs!(),
                     });
                 }
-                // Some(Token::LessThanEqual)=>{},
-                // Some(Token::GreaterThan)=>{},
-                // Some(Token::GreaterThanEqual)=>{
-
-                // }
+                Some(Token::LessThanEqual) => {
+                    return Ok(Node::CompOp {
+                        left: Box::new(lhs),
+                        op: CompareOp::LessThanEqual,
+                        right: rhs!(),
+                    });
+                }
+                Some(Token::GreaterThan) => {
+                    return Ok(Node::CompOp {
+                        left: Box::new(lhs),
+                        op: CompareOp::GreaterThan,
+                        right: rhs!(),
+                    });
+                }
+                Some(Token::GreaterThanEqual) => {
+                    return Ok(Node::CompOp {
+                        left: Box::new(lhs),
+                        op: CompareOp::GreaterThanEqual,
+                        right: rhs!(),
+                    });
+                }
                 Some(t) => {
                     error!("unexpeced operator: {:?}", t);
                     return Err(AstError::unexpeced_token(
@@ -854,7 +869,6 @@ mod pratt_parser {
                         lexer.line,
                         lexer.current_char,
                     ));
-                    // break;
                 }
             };
             let (l_bp, r_bp) = infix_binding_power(&op);

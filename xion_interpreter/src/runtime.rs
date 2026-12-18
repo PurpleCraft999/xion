@@ -10,7 +10,7 @@ use std::error::Error;
 use std::fmt::{Debug, Display};
 
 use crate::Value;
-use crate::ast::{BoolOp, MathSign, Node};
+use crate::ast::{BoolOp, CompareOp, MathSign, Node};
 use crate::ast::{Node::*, VariableAttributes};
 use crate::class::{ClassDefinitionError, ClassPath, RuntimeClass, instantiate};
 use crate::functions::{FunctionHeader, FunctionReturn, NonNativeFunction};
@@ -50,7 +50,7 @@ impl Runtime {
         &self.api
     }
 
-    pub fn eval(&mut self, node: Node) -> RuntimeReturn {
+    pub fn eval(&mut self, node: Node) -> Result<Option<Value>, RuntimeError> {
         debug!("{node:?}");
 
         match node {
@@ -291,13 +291,17 @@ impl Runtime {
                     BoolOp::Or => Value::Bool(left || convert(right)?),
                 }))
             }
-            Node::CompOp { .. } => {
-                Err(RuntimeError::Unimplemented("comparisons".to_string()))
-                // let left = self.eval_expect_value(*left)?;
-                // let right = self.eval_expect_value(*right)?;
-                // match op {
-                //     CompareOp::LessThan => Ok(Some(left<right)),
-                // }
+            Node::CompOp { left, op, right } => {
+                // Err(RuntimeError::Unimplemented("comparisons".to_string()))
+                let left = self.eval_expect_value(*left)?;
+                let right = self.eval_expect_value(*right)?;
+                let res = match op {
+                    CompareOp::LessThan => left.less_than(&right),
+                    CompareOp::LessThanEqual => left.less_than_equal(&right),
+                    CompareOp::GreaterThan => left.greater_than(&right),
+                    CompareOp::GreaterThanEqual => left.greater_than_equal(&right),
+                };
+                Ok(Some(Value::Bool(res)))
             }
             NewLine => Ok(None),
             FunctionHeader(_) => Ok(None),

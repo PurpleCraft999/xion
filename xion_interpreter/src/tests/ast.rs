@@ -537,3 +537,10 @@ fn not_equal() {
         ast
     );
 }
+
+
+#[test]
+fn function_header() {
+    let ast = parse("fn hey(one:Any?)");
+    assert_eq!(vec![Node::FunctionHeader(FunctionHeader { name: "hey".to_string(), parameters: vec![("one".to_string(),AstType{ty:Some("Any".to_string()),nullable:true})], ret_type: AstType::default() })],ast)
+}

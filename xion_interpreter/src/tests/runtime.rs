@@ -588,6 +588,78 @@ fn var_typed_reassign_incorect_type() {
 }
 
 #[test]
+fn less_than_less_than() {
+    let run = run!("return 1 < 2;");
+    assert_eq!(Ok(Some(Value::Bool(true))), run)
+}
+
+#[test]
+fn less_than_greater_than() {
+    let run = run!("return 2 < 1;");
+    assert_eq!(Ok(Some(Value::Bool(false))), run);
+}
+
+#[test]
+fn less_than_equal() {
+    let run = run!("return 2 < 2;");
+    assert_eq!(Ok(Some(Value::Bool(false))), run);
+}
+
+#[test]
+fn less_than_equal_less_than() {
+    let run = run!("return 1 <= 2;");
+    assert_eq!(Ok(Some(Value::Bool(true))), run);
+}
+
+#[test]
+fn less_than_equal_equal() {
+    let run = run!("return 2 <= 2;");
+    assert_eq!(Ok(Some(Value::Bool(true))), run);
+}
+
+#[test]
+fn less_than_equal_greater_than() {
+    let run = run!("return 3 <= 2;");
+    assert_eq!(Ok(Some(Value::Bool(false))), run);
+}
+
+#[test]
+fn greater_than_greater_than() {
+    let run = run!("return 2 > 1;");
+    assert_eq!(Ok(Some(Value::Bool(true))), run);
+}
+
+#[test]
+fn greater_than_less_than() {
+    let run = run!("return 1 > 2;");
+    assert_eq!(Ok(Some(Value::Bool(false))), run);
+}
+
+#[test]
+fn greater_than_equal() {
+    let run = run!("return 2> 2;");
+    assert_eq!(Ok(Some(Value::Bool(false))), run);
+}
+
+#[test]
+fn greater_than_equal_greater() {
+    let run = run!("return 2 >= 1;");
+    assert_eq!(Ok(Some(Value::Bool(true))), run);
+}
+
+#[test]
+fn greater_than_equal_equal() {
+    let run = run!("return 2 >= 2;");
+    assert_eq!(Ok(Some(Value::Bool(true))), run);
+}
+
+#[test]
+fn greater_than_equal_less_than() {
+    let run = run!("return 1 >= 2;");
+    assert_eq!(Ok(Some(Value::Bool(false))), run);
+}
+
+#[test]
 fn return_empty() {
     let run = run!("return; return 1;");
     assert_eq!(run, Ok(None))
@@ -616,8 +688,8 @@ fn optinal_function_var() {
         r#"
     fn greet(name:String,home_town:String?){
         if home_town==null {
-            
-            
+
+
             return "hi "+name;
         }
         return ("hi "+name+" from "+home_town);

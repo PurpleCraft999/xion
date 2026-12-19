@@ -4,8 +4,7 @@ use crate::{
         MathSign::Multiply,
         Node::{self, StringLiteral, *},
         VariableAttributes,
-    },
-    lexer::{
+    }, lexer::{
         Lexer,
         Token::{self, *},
     },
@@ -18,7 +17,9 @@ fn ast(vec: Vec<Token>) -> Vec<Node> {
     AstBuilder::new(vec).build().expect("valid ast").nodes
 }
 fn parse(code: &str) -> Vec<Node> {
-    ast(Lexer::new(code).lex().unwrap())
+    let mut a =ast(Lexer::new(code).lex().unwrap());
+    a.retain(|n|!matches!(n,Node::NewLine));
+    a
 }
 
 #[allow(non_snake_case)]
@@ -537,10 +538,24 @@ fn not_equal() {
         ast
     );
 }
-
+#[test]
+fn floats(){
+    let ast = parse("1.3;");
+    assert_eq!(vec![Node::FloatLiteral(1.3)],ast);
+}
+#[test]
+fn null(){
+    let ast = parse("null;");
+    assert_eq!(vec![Node::Null],ast);
+}
 
 #[test]
 fn function_header() {
     let ast = parse("fn hey(one:Any?)");
     assert_eq!(vec![Node::FunctionHeader(FunctionHeader { name: "hey".to_string(), parameters: vec![("one".to_string(),AstType{ty:Some("Any".to_string()),nullable:true})], ret_type: AstType::default() })],ast)
+}
+#[test]
+fn group(){
+    let ast = parse("group hey {int;fn hey()->String;}");
+    assert_eq!(vec![Node::CreateGroup { name: "hey".to_string(), body: vec![Node::VarRef("int".to_string()),Node::FunctionHeader(FunctionHeader { name: "hey".to_string(), parameters: vec![], ret_type: AstType { ty: Some("String".to_string()), nullable: false } })] }],ast);
 }

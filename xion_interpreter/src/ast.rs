@@ -149,7 +149,7 @@ impl AstBuilder {
     {
         let node: Result<Node, AstError> = match token {
             NumberLiteral(_) | Name(_) | StringLiteral(_) | LeftParen | Minus | BoolLiteral(_)
-            | Null | LessThan | LessThanEqual | GreaterThan | GreaterThanEqual | And | Or => {
+            | Null | LessThan | LessThanEqual | GreaterThan | GreaterThanEqual | And | Or | Not=> {
                 pratt_parser::parse_expression(self, 0, token, end_token.into())
             }
             Return => self.parse_return(),
@@ -164,7 +164,6 @@ impl AstBuilder {
                 self.line += 1;
                 return Ok(Node::NewLine);
             }
-            Not => unimplemented!("the not operator"),
             LeftBrace | RightBrace | RightParen | SemiColon | Comma | Colon | WhiteSpace
             | Equals | EOF | Class | Plus | Asterisk | RightBracket | Division | Dot | IsEqual
             | NotEqual | Static | QuestionMark | ThinArrow | At | Group | Extend | Pipe
@@ -612,6 +611,7 @@ pub enum Node {
         op: CompareOp,
         right: Box<Node>,
     },
+    Not(Box<Node>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -702,6 +702,10 @@ mod pratt_parser {
                     ));
                 }
                 lhs?
+            }
+            Token::Not=>{
+                let next = lexer.next()?;
+                Node::Not(Box::new(parse_expression(lexer, 0, next, end_token)?))
             }
             Token::Null => Node::Null,
             Token::NumberLiteral(num) => {

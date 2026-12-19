@@ -758,6 +758,16 @@ fn multiple_and_ops() {
     let r = run!("return true&&true&&false;");
     assert_eq!(Ok(Some(Value::Bool(false))), r)
 }
+#[test]
+fn not_op_true(){
+    let r = run!("return !true;");
+    assert_eq!(Ok(Some(Value::Bool(false))), r)
+}
+#[test]
+fn not_op_false(){
+    let r = run!("return !false;");
+    assert_eq!(Ok(Some(Value::Bool(true))), r)
+}
 
 #[test]
 fn not_equal_does_equal() {

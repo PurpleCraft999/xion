@@ -92,13 +92,18 @@ mod math {
     fn absf(n: float) -> float {
         n.abs()
     }
-    // #[native_function("abs")]
-    // fn absi(n:int)->int{
-    //     n.abs()
-    // }
 }
 
-macro_rules! lib {
+
+
+
+
+
+
+
+
+
+macro_rules! attach_libs {
     ( $($name:expr=>$mod_name:ident),+ $(,)?) => {
         use crate::{scope::ScopeManager,runtime::RuntimeError};
         pub fn add_std_lib(manager:&mut ScopeManager,name:&str)->Result<(),RuntimeError>{
@@ -124,4 +129,4 @@ macro_rules! lib {
     };
 }
 
-lib!("lang"=>lang,"io"=>io,"time"=>time,"math"=>math);
+attach_libs!("lang"=>lang,"io"=>io,"time"=>time,"math"=>math);

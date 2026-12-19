@@ -278,9 +278,9 @@ impl Runtime {
             Node::BoolOp { left, op, right } => {
                 let mut convert = |node: Box<Node>| -> Result<bool, RuntimeError> {
                     let value = self.eval_expect_value(*node)?;
-                    value.to_bool().ok_or(RuntimeError::TypeError {
+                    value.to_bool().ok_or(RuntimeError::TypeErrorMultiplePosibleValues {
                         actual_value: value.value_type(),
-                        expected_value: ValueType::Bool,
+                        expected_values: Self::BOOLABLE_TYPES.to_vec(),
                     })
                 };
 
@@ -303,6 +303,10 @@ impl Runtime {
                 };
                 Ok(Some(Value::Bool(res)))
             }
+            Node::Not(value)=>{
+                let value = self.eval_expect_value(*value)?;
+                Ok(Some(Value::Bool(!value.to_bool().ok_or(RuntimeError::TypeErrorMultiplePosibleValues { actual_value: value.value_type(), expected_values: Self::BOOLABLE_TYPES.to_vec() })?)))
+            }
             NewLine => Ok(None),
             FunctionHeader(_) => Ok(None),
             //these are early eval
@@ -313,6 +317,7 @@ impl Runtime {
             | ExtendGroup { .. } => Ok(None),
         }
     }
+    const BOOLABLE_TYPES:[ValueType;2] = [ValueType::Bool,ValueType::Int];
     fn eval_expect_value(&mut self, node: Node) -> Result<Value, RuntimeError> {
         self.eval(node)?.ok_or(RuntimeError::RequireValue)
     }

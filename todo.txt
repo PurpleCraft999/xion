@@ -18,3 +18,19 @@ figure out how to resolve import name conficts
 
 
 remove panics for new things
+extend group, bool op, comp op, not ast tests
+    ExtendGroup {
+        name: String,
+        body: Vec<Node>,
+    },
+    BoolOp {
+        left: Box<Node>,
+        op: BoolOp,
+        right: Box<Node>,
+    },
+    CompOp {
+        left: Box<Node>,
+        op: CompareOp,
+        right: Box<Node>,
+    },
+    Not(Box<Node>),

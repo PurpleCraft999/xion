@@ -74,7 +74,7 @@ impl Scope {
 pub struct ScopeManager {
     scopes: Vec<Scope>,
 }
-impl<'a> ScopeManager {
+impl<'scope> ScopeManager {
     pub fn new() -> Self {
         Self {
             scopes: vec![Scope::new(ScopeKind::Global)],
@@ -124,9 +124,14 @@ impl<'a> ScopeManager {
         F: FnMut(R) -> Option<T>,
     {
         let mut value = None;
+        let mut end = false;
         for scope in scope_iter.rev() {
             // let can_access_variables = scope.kind != ScopeKind::Function;
-            let end = ScopeKind::Function == *scope.kind();
+
+            if end && scope.kind() != &ScopeKind::Global {
+                continue;
+            }
+            end = ScopeKind::Function == *scope.kind();
             match scope.kind {
                 ScopeKind::Block | ScopeKind::Function | ScopeKind::ClassBody => {
                     if let Some(x) = f(scope) {
@@ -142,29 +147,26 @@ impl<'a> ScopeManager {
                     }
                 }
             }
-            if end{
-                break;
-            }
         }
         value.ok_or(RuntimeError::DoesNotExist(does_not_exist_msg))
     }
 
-    fn traverse_scopes_mut<T, F: FnMut(&'a mut Scope) -> Option<T>>(
-        &'a mut self,
+    fn traverse_scopes_mut<T, F: FnMut(&'scope mut Scope) -> Option<T>>(
+        &'scope mut self,
         f: F,
         does_not_exist_msg: String,
     ) -> Result<T, RuntimeError> {
         Self::traverse_scope_inner(self.scopes.iter_mut(), f, does_not_exist_msg)
     }
-    fn traverse_scopes<T, F: Fn(&'a Scope) -> Option<T>>(
-        &'a self,
+    fn traverse_scopes<T, F: Fn(&'scope Scope) -> Option<T>>(
+        &'scope self,
         f: F,
         does_not_exist_msg: String,
     ) -> Result<T, RuntimeError> {
         // Self::traverse_scope_inner(self.scopes.iter(), f, does_not_exist_msg)
         Self::traverse_scope_inner(self.scopes.iter(), f, does_not_exist_msg)
     }
-    fn traverse_scopes_check<F: Fn(&'a Scope) -> bool>(&'a self, f: F) -> bool {
+    fn traverse_scopes_check<F: Fn(&'scope Scope) -> bool>(&'scope self, f: F) -> bool {
         self.traverse_scopes(|s| Some(f(s)), String::new())
             .unwrap_or(false)
     }
@@ -195,41 +197,51 @@ impl<'a> ScopeManager {
         Ok(())
     }
 
-    pub fn get_var(&'a self, var_name: &str) -> Result<&'a Variable, RuntimeError> {
-        self.traverse_scopes(
+    pub fn get_var(&'scope self, var_name: &str) -> Result<&'scope Variable, RuntimeError> {
+        // warn!("getting var {var_name}");
+        let s = self.traverse_scopes(
             |s| {
                 s.variables
                     .get(var_name)
                     .or(s.static_variables.get(var_name))
             },
             format!("variable {var_name}"),
-        )
+        );
+        // warn!("var {var_name} is {s:?}");
+        s
     }
-    pub fn get_group(&'a self, id: &GroupId) -> Result<&'a Group, RuntimeError> {
+    pub fn get_group(&'scope self, id: &GroupId) -> Result<&'scope Group, RuntimeError> {
         self.traverse_scopes(|scope| scope.groups.get(id), format!("group id {id:?}"))
     }
-    pub fn get_group_mut(&'a mut self, id: &GroupId) -> Result<&'a mut Group, RuntimeError> {
+    pub fn get_group_mut(
+        &'scope mut self,
+        id: &GroupId,
+    ) -> Result<&'scope mut Group, RuntimeError> {
         self.traverse_scopes_mut(|scope| scope.groups.get_mut(id), format!("group id {id:?}"))
     }
     pub fn has_group(&self, id: &GroupId) -> bool {
         self.get_group(id).is_ok()
     }
-    pub fn get_var_mut(&'a mut self, var_name: &str) -> Result<&'a mut Variable, RuntimeError> {
+    pub fn get_var_mut(
+        &'scope mut self,
+        var_name: &str,
+    ) -> Result<&'scope mut Variable, RuntimeError> {
         self.traverse_scopes_mut(
             |s| s.variables.get_mut(var_name),
-            format!("variable {var_name}"),
+            format!("non-static variable {var_name}"),
         )
     }
-    pub fn get_function(&'a self, func_name: &str) -> Result<&'a Function, RuntimeError> {
+    pub fn get_function(&'scope self, func_name: &str) -> Result<&'scope Function, RuntimeError> {
         self.traverse_scopes(
             |scope| scope.functions.get(func_name),
             format!("function {func_name}"),
         )
     }
-    pub fn get_class_with_name(
-        &'a self,
-        class_name: &str,
-    ) -> Result<&'a RuntimeClass, RuntimeError> {
+    pub fn get_class_with_name<S: AsRef<str>>(
+        &'scope self,
+        class_name: S,
+    ) -> Result<&'scope RuntimeClass, RuntimeError> {
+        let class_name = class_name.as_ref();
         self.traverse_scopes(
             |scope| scope.classes.get(class_name),
             format!("class {class_name}"),

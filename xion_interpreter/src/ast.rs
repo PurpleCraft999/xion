@@ -29,6 +29,9 @@ impl AstBuilder {
     //     self.tokens.next()
     // }
     fn peek(&mut self) -> Option<&Token> {
+        while self.tokens.peek() == Some(&Token::NewLine) {
+            self.next().ok();
+        }
         self.tokens.peek()
     }
     ///returns true if token was consumed
@@ -159,7 +162,7 @@ impl AstBuilder {
             If => self.parse_if_statement(),
             LeftBracket => self.parse_array(),
             Let => self.parse_var_declare(false),
-            Fn => self.parse_function(),
+            Fn => self.parse_function(false),
             Static => self.parse_static(),
             //newline increase line counter and reset char counter
             NewLine => {
@@ -277,7 +280,7 @@ impl AstBuilder {
         if self.peek() != Some(&Fn) {
             self.parse_var_declare(true)
         } else {
-            self.parse_function()
+            self.parse_function(true)
         }
     }
     fn parse_array(&mut self) -> Result<Node, AstError> {
@@ -291,8 +294,7 @@ impl AstBuilder {
         let name = self.next_if_name()?;
         Ok(Node::Import(name))
     }
-    fn parse_function_header(&mut self) -> Result<FunctionHeader, AstError> {
-        let is_static = self.consume_if(|t|t==&Static);
+    fn parse_function_header(&mut self, is_static: bool) -> Result<FunctionHeader, AstError> {
         self.consume_if(|t| t == &Fn);
         let name = self.next_if_name()?;
         if !self.consume_if(|t| t == &LeftParen) {
@@ -337,12 +339,12 @@ impl AstBuilder {
             name,
             parameters: params,
             ret_type,
-            static_func:is_static
+            static_func: is_static,
         })
     }
 
-    fn parse_function(&mut self) -> Result<Node, AstError> {
-        let header = self.parse_function_header()?;
+    fn parse_function(&mut self, is_static: bool) -> Result<Node, AstError> {
+        let header = self.parse_function_header(is_static)?;
         if self.peek() == Some(&LeftBrace) {
             Ok(Node::FnDeclare {
                 header,
@@ -453,8 +455,7 @@ impl AstBuilder {
                 Class => self.parse_class(),
 
                 // Let => self.parse_var_declare(false),
-
-                Fn => self.parse_function(),
+                Fn => self.parse_function(false),
                 Group => self.parse_group(),
                 Extend => self.parse_extend(),
                 EOF => break,
@@ -657,7 +658,7 @@ pub struct FunctionHeader {
     ///name type
     pub parameters: Vec<(String, AstType)>,
     pub ret_type: AstType,
-    pub static_func:bool,
+    pub static_func: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

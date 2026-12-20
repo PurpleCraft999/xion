@@ -200,17 +200,31 @@ impl Value {
         &mut self,
         method_name: &str,
         args: Vec<Value>,
-        scope: &mut Runtime,
+        runtime: &mut Runtime,
     ) -> RuntimeReturn {
         match self {
-            Value::Object(obj) => obj.invoke_method(method_name, args, scope),
+            Value::Object(obj) => obj.invoke_method(method_name, args, runtime),
+            Value::Class(c) => {
+                let func = runtime
+                    .get_scope_manager()
+                    .get_class_with_name(&*c)?
+                    .static_methods
+                    .get(method_name)
+                    .ok_or(RuntimeError::DoesNotExist(format!(
+                        "method {method_name} in class {c}"
+                    )))?
+                    .clone();
+                // // let class = scope.get_class_with_name(&c)?;
+                func.call(args, runtime)
+                // Ok(None)
+            }
             Value::Group(g, v) => {
-                let group = scope
+                let group = runtime
                     .get_scope_manager()
                     .get_group(g)
                     .expect("the group must exist");
                 if group.functions.contains_key(method_name) {
-                    v.invoke_method(method_name, args, scope)
+                    v.invoke_method(method_name, args, runtime)
                 } else {
                     Err(RuntimeError::DoesNotExist(format!(
                         "method {method_name} in group {}",
@@ -235,7 +249,7 @@ impl Value {
                 ))),
             //static variables
             Value::Class(class) => scope
-                .get_class_with_name(&class.to_string())?
+                .get_class_with_name(class)?
                 .get_static_field(field_name)
                 .map(|s| s.get_value().clone())
                 .ok_or(RuntimeError::DoesNotExist(format!(

@@ -94,15 +94,6 @@ mod math {
     }
 }
 
-
-
-
-
-
-
-
-
-
 macro_rules! attach_libs {
     ( $($name:expr=>$mod_name:ident),+ $(,)?) => {
         use crate::{scope::ScopeManager,runtime::RuntimeError};

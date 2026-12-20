@@ -12,10 +12,7 @@ fn run(nodes: Vec<Node>) -> (RuntimeReturn, Runtime) {
     let mut run = Runtime::main().unwrap();
     let err = run.run_inner(&nodes, ScopeKind::Block, true);
 
-    (
-        err.map(|s| s.return_value.map(|s| s.as_value()).flatten()),
-        run,
-    )
+    (err.map(|s| s.return_value.and_then(|s| s.as_value())), run)
 }
 use crate::lex_and_build_ast;
 macro_rules! run {
@@ -166,7 +163,7 @@ fn test_array_literal_evaluation() {
 fn test_function_declare() {
     let nodes = vec![Node::FnDeclare {
         header: crate::ast::FunctionHeader {
-            static_func:false,
+            static_func: false,
             name: "my_func".to_string(),
             parameters: vec![(
                 "a".to_string(),
@@ -400,7 +397,7 @@ fn test_method_call() {
 #[test]
 fn print() {
     let runtime = run!(r#"print("hello world");"#;Runtime);
-    assert!(&runtime.api().out == "hello world\n".as_bytes())
+    assert_eq!(runtime.api().out, "hello world\n".as_bytes())
 }
 #[test]
 fn input() {
@@ -416,7 +413,7 @@ fn input() {
 #[test]
 fn print_end_line_replaced() {
     let runtime = run!(r#"print("hello world","!");"#;Runtime);
-    assert!(&runtime.api().out == "hello world!".as_bytes())
+    assert_eq!(runtime.api().out, "hello world!".as_bytes())
 }
 
 #[test]
@@ -492,8 +489,7 @@ let n =(""+5.0);"#;
     );
 
     assert!(
-        run.scope_manager
-            .get_current_scope()
+        run.get_current_scope()
             .variables
             .iter()
             .all(|(k, v)| expected.get(k).unwrap() == v)
@@ -760,12 +756,12 @@ fn multiple_and_ops() {
     assert_eq!(Ok(Some(Value::Bool(false))), r)
 }
 #[test]
-fn not_op_true(){
+fn not_op_true() {
     let r = run!("return !true;");
     assert_eq!(Ok(Some(Value::Bool(false))), r)
 }
 #[test]
-fn not_op_false(){
+fn not_op_false() {
     let r = run!("return !false;");
     assert_eq!(Ok(Some(Value::Bool(true))), r)
 }
@@ -781,6 +777,23 @@ fn not_equal_does_not_equal() {
     let run = run!("return 1 != 2;");
     assert_eq!(Ok(Some(Value::Bool(true))), run)
 }
+#[test]
+fn static_function() {
+    let run = run!(
+        "
+        class A{ 
+            static fn t()->int{
+                    return 44;
+                }
+            } 
+        return A.t();
+        "
+    );
+    assert_eq!(Ok(Some(Value::Int(44))), run);
+}
+#[test]
+fn function_access_global_item() {}
+
 ///ai
 #[test]
 fn typed_function_return_accepts_matching_value() {

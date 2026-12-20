@@ -428,9 +428,12 @@ pub fn native_function(attr: TokenStream, item: TokenStream) -> TokenStream {
                 #function_call
                 #return_handling
             }
-            fn has_header(&self,header:&FunctionHeader)->bool{
-                false
-            }
+            // fn get_header(&self)->FunctionHeader{
+            //     FunctionHeader{name:#fn_name,}
+            // }
+            // fn has_header(&self,header:&FunctionHeader)->bool{
+            //     false
+            // }
         }
     };
 

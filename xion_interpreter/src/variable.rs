@@ -140,7 +140,7 @@ impl VariableType {
     }
     pub fn has_method(&self, header: &FunctionHeader, scope_manager: &ScopeManager) -> bool {
         match self {
-            Self::Object(o) => match scope_manager.get_class_with_name(&o.to_string()) {
+            Self::Object(o) => match scope_manager.get_class_with_name(o) {
                 Err(_) => false,
                 Ok(v) => v.has_method(header),
             },

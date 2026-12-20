@@ -32,10 +32,10 @@ impl Runtime {
     }
 
     pub fn get_current_scope_mut(&mut self) -> &mut Scope {
-        self.scope_manager.get_current_scope_mut()
+        self.get_scope_manager_mut().get_current_scope_mut()
     }
     pub fn get_current_scope(&self) -> &Scope {
-        self.scope_manager.get_current_scope()
+        self.get_scope_manager().get_current_scope()
     }
     pub fn get_scope_manager_mut(&mut self) -> &mut ScopeManager {
         &mut self.scope_manager
@@ -43,6 +43,7 @@ impl Runtime {
     pub fn get_scope_manager(&self) -> &ScopeManager {
         &self.scope_manager
     }
+
     pub fn api_mut(&mut self) -> &mut Api {
         &mut self.api
     }
@@ -78,7 +79,7 @@ impl Runtime {
             }
             StringLiteral(str) => Ok(Some(Value::String(str))),
             VarRef(var) => self
-                .scope_manager
+                .get_scope_manager()
                 .get_var(&var)
                 .map(|v| v.get_value().clone())
                 .map(Some),
@@ -113,7 +114,7 @@ impl Runtime {
                 // }
 
                 //class constructor
-                if let Ok(class) = self.scope_manager.get_class_with_name(&func_name) {
+                if let Ok(class) = self.get_scope_manager().get_class_with_name(&*func_name) {
                     Ok(Some(Value::Object(instantiate(
                         &class.id(),
                         arguments,
@@ -167,18 +168,29 @@ impl Runtime {
             } => {
                 let args = self.eval_list(args)?;
                 // self.scope_manager.get_var(&var_name)
-
+                // println!("scope_manager:{:?}",self.get_scope_manager());
                 let mut value = self
-                    .get_scope_manager_mut()
+                    .get_scope_manager()
                     .get_var(&var_name)?
                     .get_value()
                     .clone();
+                // warn!("this value is {value}");
                 let res = value.invoke_method(&method_name, args, self);
+                println!("method result is {res:?}");
                 // we just took the value from here so its safe to assign it here again
-                *self
-                    .get_scope_manager_mut()
-                    .get_var_mut(&var_name)?
-                    .get_value_mut() = value;
+                // warn!("method called");
+                if !self
+                    .get_scope_manager()
+                    .get_var(&var_name)?
+                    .attributes()
+                    .is_static()
+                {
+                    *self
+                        .get_scope_manager_mut()
+                        .get_var_mut(&var_name)
+                        .expect("non static var")
+                        .get_value_mut() = value;
+                }
 
                 res
             }
@@ -249,7 +261,7 @@ impl Runtime {
                             eval_other_node(value, *other, runtime)
                         }
                         VarRef(field_name) => value
-                            .get_field(&field_name, &runtime.scope_manager)
+                            .get_field(&field_name, runtime.get_scope_manager())
                             .map(Some),
                         VarReasign { name, new_value } => value
                             .reassign_field(
@@ -338,28 +350,29 @@ impl Runtime {
                 let (static_fields, body): (Vec<Node>, Vec<Node>) = body.iter().cloned().partition(
                     |t| matches!(t,Node::VarDeclare { attributes,.. } if attributes.is_static()),
                 );
-                // warn!("here");
-                let class_body = self.run(&body, ScopeKind::Block)?;
-                // class_body.run()?;
+                let mut class_body = self.run(&body, ScopeKind::Block)?;
+                let static_methods = class_body
+                    .functions
+                    .extract_if(|_, v| v.is_static())
+                    .collect();
                 let path = ClassPath::new("".to_string(), class_name.clone());
 
-                let _runtime_class = RuntimeClass::new(
+                let runtime_class = RuntimeClass::new(
                     path,
                     class_body.variables,
                     class_body.functions,
                     class_body.static_variables,
+                    static_methods,
                 )
                 .map_err(RuntimeError::ClassDefinitionError)?;
-                // self.get_scope_manager_mut().
-                // self.get_current_scope_mut()
-                //     .make_class(runtime_class, static_fields)?;
-                self.define_class(_runtime_class, static_fields)?;
-                // self.get_current_scope_mut().add_constructor(name)?;
+
+                self.define_class(runtime_class, static_fields)?;
                 Ok(())
             }
             FnDeclare { header, body } => {
                 // let parameters = params.into_iter().map_while(|(n,ty)|Some((n,self.parse_type(ty.ty.as_deref()).ok()?)))
                 let header = self.convert_from_ast_header_to_runtime_header(header)?;
+
                 self.get_scope_manager_mut()
                     .add_func(NonNativeFunction::new(header, body))?;
                 Ok(())
@@ -499,7 +512,7 @@ impl Runtime {
             ret_type,
             parameters,
             name,
-            static_func:_
+            static_func,
         } = header;
         let ret_type = match ret_type.ty.as_deref() {
             None => Some(RuntimeType {
@@ -524,6 +537,7 @@ impl Runtime {
             name,
             parameters: params,
             ret_type,
+            is_static: static_func,
         })
     }
 
@@ -539,20 +553,22 @@ impl Runtime {
                 "float" => VariableType::Float,
                 "bool" => VariableType::Bool,
                 "Any" => VariableType::Any,
-                "Class" => VariableType::Class(self.scope_manager.get_class_with_name(ty)?.id()),
+                "Class" => {
+                    VariableType::Class(self.get_scope_manager().get_class_with_name(ty)?.id())
+                }
                 group
                     if let group = GroupId::new(group)
-                        && self.scope_manager.has_group(&group) =>
+                        && self.get_scope_manager().has_group(&group) =>
                 {
                     VariableType::Group(
-                        self.scope_manager
+                        self.get_scope_manager()
                             .get_group(&group)
                             .expect("the group was just checked to exist")
                             .types
                             .clone(),
                     )
                 }
-                _ => VariableType::Object(self.scope_manager.get_class_with_name(ty)?.id()),
+                _ => VariableType::Object(self.get_scope_manager().get_class_with_name(ty)?.id()),
             }
         } else {
             VariableType::Any
@@ -599,13 +615,17 @@ impl Runtime {
             self.get_scope_manager_mut().push_scope(scope_kind);
         }
         self.parse_ahead(nodes)?;
-
+        // warn!("starting rnu");
         for node in nodes {
+            // warn!("running {node:?}");
             self.eval(node.clone())?;
             if self.get_current_scope().return_value.is_some() {
+                // warn!("returning value");
                 break;
             }
         }
+        // warn!("ending rnu");
+
         debug!("{:?}", self.scope_manager);
 
         if !is_main {

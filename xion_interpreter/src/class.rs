@@ -19,6 +19,7 @@ pub struct RuntimeClass {
     pub(crate) fields: HashMap<String, Variable>,
     pub(crate) methods: HashMap<String, Function>,
     pub(crate) static_fields: HashMap<String, Variable>,
+    pub(crate) static_methods: HashMap<String, Function>,
 }
 impl RuntimeClass {
     pub fn new(
@@ -26,6 +27,7 @@ impl RuntimeClass {
         fields: HashMap<String, Variable>,
         methods: HashMap<String, Function>,
         static_fields: HashMap<String, Variable>,
+        static_methods: HashMap<String, Function>,
     ) -> Result<Self, ClassDefinitionError> {
         Self::verify_field_names(&fields.keys().collect())?;
         Self::verify_field_names(&static_fields.keys().collect())?;
@@ -39,6 +41,7 @@ impl RuntimeClass {
             fields,
             methods,
             static_fields,
+            static_methods,
         })
     }
 
@@ -57,6 +60,20 @@ impl RuntimeClass {
         };
         meth.has_header(header)
     }
+    pub fn invoke_static_method(
+        &mut self,
+        name: &str,
+        args: Vec<Value>,
+        runtime: &mut Runtime,
+    ) -> RuntimeReturn {
+        self.static_methods
+            .get(name)
+            .ok_or(RuntimeError::DoesNotExist(format!(
+                "static method {name} in class {}",
+                self.id()
+            )))?
+            .call(args, runtime)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -64,6 +81,11 @@ pub struct ClassId(Rc<str>);
 impl ClassId {
     pub fn new(id: &str) -> Self {
         Self(id.into())
+    }
+}
+impl AsRef<str> for ClassId {
+    fn as_ref(&self) -> &str {
+        &self.0
     }
 }
 
@@ -78,9 +100,7 @@ pub fn instantiate(
     arguments: Vec<crate::ast::Node>,
     runtime: &mut Runtime,
 ) -> Result<RuntimeClassInstance, RuntimeError> {
-    let class = runtime
-        .get_scope_manager()
-        .get_class_with_name(&class_id.0)?;
+    let class = runtime.get_scope_manager().get_class_with_name(class_id)?;
     let mut instance = RuntimeClassInstance {
         class: class.id(),
         fields: class.fields.clone(),
@@ -165,41 +185,39 @@ pub struct RuntimeClassInstance {
     class: ClassId,
     fields: HashMap<String, Variable>,
 }
+
 impl RuntimeClassInstance {
+    fn invoke_method_inner(
+        f: impl FnOnce(&mut Runtime) -> Option<Function>,
+        name: &str,
+        args: Vec<Value>,
+        runtime: &mut Runtime,
+    ) -> RuntimeReturn {
+        let Some(method) = f(runtime) else {
+            return Err(RuntimeError::DoesNotExist(name.to_owned()));
+        };
+        method.call(args, runtime)
+    }
+
     pub fn invoke_method(
         &mut self,
         name: &str,
         args: Vec<Value>,
         runtime: &mut Runtime,
     ) -> RuntimeReturn {
-        let Some(method) = runtime
-            .get_scope_manager_mut()
-            .get_class_with_name(&self.class.0)?
-            .methods
-            .get(name)
-            .cloned()
-        else {
-            return Err(RuntimeError::DoesNotExist(name.to_owned()));
-        };
-        // let mut scope = Scope::with_parent(scope);
-        // scope.variables = std::mem::take(&mut self.fields);
-        // let scope = Arc::new(Mutex::new(scope));
-
-        // let scope = Scope::with_mutable_parent(scope);
-        let result = method.call(args, runtime);
-        // match scope.parent_scope {
-        //     Some(p) => match p {
-        //         ParentScope::Mut(m) => {
-        //             self.fields = {
-        //                 let loc = m.lock().expect("we are already panicing");
-        //                 loc.variables.clone()
-        //             }
-        //         }
-        //         ParentScope::Normal(_) => panic!("parent was set to mut"),
-        //     },
-        //     None => panic!("we set a parent"),
-        // };
-        result
+        Self::invoke_method_inner(
+            |run| {
+                run.get_scope_manager_mut()
+                    .get_class_with_name(&self.class.0)
+                    .ok()?
+                    .methods
+                    .get(name)
+                    .cloned()
+            },
+            name,
+            args,
+            runtime,
+        )
     }
     pub fn get_field(&self, name: &str) -> Option<&Variable> {
         self.fields.get(name)

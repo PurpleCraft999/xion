@@ -1,7 +1,5 @@
 use std::rc::Rc;
 
-use log::warn;
-
 use crate::{
     Value,
     ast::{Node, VariableAttributes},
@@ -16,31 +14,44 @@ pub enum Function {
     Native(Rc<dyn NativeFunction>),
 }
 impl Function {
-    pub fn call(&self, args: Vec<Value>, scope: &mut Runtime) -> crate::runtime::RuntimeReturn {
+    pub fn call(&self, args: Vec<Value>, runtime: &mut Runtime) -> crate::runtime::RuntimeReturn {
         match self {
-            Self::NonNative(f) => f.call(args, scope),
-            Self::Native(f) => f.call(args, scope.api_mut()),
+            Self::NonNative(f) => f.call(args, runtime),
+            Self::Native(f) => f.call(args, runtime.api_mut()),
         }
     }
     pub fn has_header(&self, header: &FunctionHeader) -> bool {
         //toDo
         match self {
             Self::NonNative(f) => &f.header == header,
-            Self::Native(f) => f.has_header(header),
+            Self::Native(f) => &f.get_header() == header,
+        }
+    }
+    pub fn is_static(&self) -> bool {
+        match self {
+            Self::NonNative(f) => f.header.is_static,
+            Self::Native(f) => f.get_header().is_static,
         }
     }
 }
 
 pub trait NativeFunction: std::fmt::Debug + Send + Sync {
     fn call(&self, args: Vec<Value>, api: &mut Api) -> Result<Option<Value>, RuntimeError>;
-    ///currently just returns false
-    fn has_header(&self, header: &FunctionHeader) -> bool;
+    fn get_header(&self) -> FunctionHeader {
+        FunctionHeader {
+            name: String::new(),
+            parameters: vec![],
+            ret_type: None,
+            is_static: false,
+        }
+    }
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct FunctionHeader {
     pub name: String,
     pub parameters: Vec<(String, RuntimeType)>,
     pub ret_type: Option<RuntimeType>,
+    pub is_static: bool,
 }
 // impl Display for FunctionHeader{
 //     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -69,17 +80,17 @@ impl NonNativeFunction {
                 found: args.len(),
             });
         }
-        // warn!("{:?}", runtime.get_current_scope());
-        // let mut runtime = Runtime::with_scope_and_nodes(self.body.clone(), scope);
+
         runtime
             .get_scope_manager_mut()
             .push_scope(ScopeKind::Function);
+        // warn!("start:{:?}",runtime.get_current_scope());
         // runtime.get_scope_manager_mut().push_scope(ScopeKind::Block);
         for (i, (name, ty)) in self.header.parameters.iter().enumerate() {
             let name = name.to_owned();
             let nullable = ty.nullable;
             let ty = ty.ty.to_owned();
-            warn!("{name}");
+            // warn!("{name}");
             // let ty = runtime.parse_type(ty)?;
             let attr = VariableAttributes::default();
 
@@ -101,8 +112,9 @@ impl NonNativeFunction {
                 .add_var(name, var)
                 .expect("this is safe because these are the first vars made");
         }
+        let _scope = runtime.run(&self.body, ScopeKind::Block)?;
+        // warn!("end:{:?}",runtime.get_current_scope());
 
-        let _scope = runtime.run(&self.body,ScopeKind::Block)?;
         runtime.get_scope_manager_mut().pop_scope();
         // runtime.get_scope_manager_mut().pop_scope();
 

@@ -13,6 +13,7 @@ pub enum ScopeKind {
     Global,
     Block,
     Function,
+    ClassBody,
 }
 
 #[derive(Debug, Clone)]
@@ -122,13 +123,13 @@ impl<'a> ScopeManager {
         R: Deref<Target = Scope>,
         F: FnMut(R) -> Option<T>,
     {
-        //this is broken functions add a extra scope to work
         let mut value = None;
         for scope in scope_iter.rev() {
-            let can_access_variables = scope.kind != ScopeKind::Function;
+            // let can_access_variables = scope.kind != ScopeKind::Function;
+            let end = ScopeKind::Function == *scope.kind();
             match scope.kind {
-                ScopeKind::Block | ScopeKind::Function => {
-                    if can_access_variables && let Some(x) = f(scope) {
+                ScopeKind::Block | ScopeKind::Function | ScopeKind::ClassBody => {
+                    if let Some(x) = f(scope) {
                         value = Some(x);
                         break;
                     }
@@ -140,6 +141,9 @@ impl<'a> ScopeManager {
                         break;
                     }
                 }
+            }
+            if end{
+                break;
             }
         }
         value.ok_or(RuntimeError::DoesNotExist(does_not_exist_msg))
@@ -253,7 +257,7 @@ impl<'a> ScopeManager {
 
         self.get_current_scope_mut()
             .functions
-            .insert(func.name().to_owned(), Function::NonNative(func));
+            .insert(func.name().to_owned(), Function::NonNative(Rc::new(func)));
         Ok(())
     }
     pub fn add_library(&mut self, name: &str) -> Result<(), RuntimeError> {

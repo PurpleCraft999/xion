@@ -12,7 +12,7 @@ use crate::{
 
 #[derive(Debug, Clone)]
 pub enum Function {
-    NonNative(NonNativeFunction),
+    NonNative(Rc<NonNativeFunction>),
     Native(Rc<dyn NativeFunction>),
 }
 impl Function {
@@ -74,7 +74,7 @@ impl NonNativeFunction {
         runtime
             .get_scope_manager_mut()
             .push_scope(ScopeKind::Function);
-        runtime.get_scope_manager_mut().push_scope(ScopeKind::Block);
+        // runtime.get_scope_manager_mut().push_scope(ScopeKind::Block);
         for (i, (name, ty)) in self.header.parameters.iter().enumerate() {
             let name = name.to_owned();
             let nullable = ty.nullable;
@@ -102,9 +102,9 @@ impl NonNativeFunction {
                 .expect("this is safe because these are the first vars made");
         }
 
-        let _scope = runtime.run(&self.body)?;
+        let _scope = runtime.run(&self.body,ScopeKind::Block)?;
         runtime.get_scope_manager_mut().pop_scope();
-        runtime.get_scope_manager_mut().pop_scope();
+        // runtime.get_scope_manager_mut().pop_scope();
 
         // runtime.get_current_scope_mut().return_value=_scope.return_value;
         let log_target = &("function call: ".to_string() + &self.header.name);

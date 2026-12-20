@@ -207,7 +207,8 @@ impl Runtime {
             If { condition, body } => {
                 let condition = self.eval_expect_value(*condition)?;
                 if let Some(b) = condition.to_bool() {
-                    if b && let Some(return_value) = self.run(&body)?.return_value {
+                    if b && let Some(return_value) = self.run(&body, ScopeKind::Block)?.return_value
+                    {
                         self.get_scope_manager_mut().set_return_value(return_value);
                     }
                     Ok(None)
@@ -278,10 +279,12 @@ impl Runtime {
             Node::BoolOp { left, op, right } => {
                 let mut convert = |node: Box<Node>| -> Result<bool, RuntimeError> {
                     let value = self.eval_expect_value(*node)?;
-                    value.to_bool().ok_or(RuntimeError::TypeErrorMultiplePosibleValues {
-                        actual_value: value.value_type(),
-                        expected_values: Self::BOOLABLE_TYPES.to_vec(),
-                    })
+                    value
+                        .to_bool()
+                        .ok_or(RuntimeError::TypeErrorMultiplePosibleValues {
+                            actual_value: value.value_type(),
+                            expected_values: Self::BOOLABLE_TYPES.to_vec(),
+                        })
                 };
 
                 let left = convert(left)?;
@@ -303,9 +306,14 @@ impl Runtime {
                 };
                 Ok(Some(Value::Bool(res)))
             }
-            Node::Not(value)=>{
+            Node::Not(value) => {
                 let value = self.eval_expect_value(*value)?;
-                Ok(Some(Value::Bool(!value.to_bool().ok_or(RuntimeError::TypeErrorMultiplePosibleValues { actual_value: value.value_type(), expected_values: Self::BOOLABLE_TYPES.to_vec() })?)))
+                Ok(Some(Value::Bool(!value.to_bool().ok_or(
+                    RuntimeError::TypeErrorMultiplePosibleValues {
+                        actual_value: value.value_type(),
+                        expected_values: Self::BOOLABLE_TYPES.to_vec(),
+                    },
+                )?)))
             }
             NewLine => Ok(None),
             FunctionHeader(_) => Ok(None),
@@ -317,7 +325,7 @@ impl Runtime {
             | ExtendGroup { .. } => Ok(None),
         }
     }
-    const BOOLABLE_TYPES:[ValueType;2] = [ValueType::Bool,ValueType::Int];
+    const BOOLABLE_TYPES: [ValueType; 2] = [ValueType::Bool, ValueType::Int];
     fn eval_expect_value(&mut self, node: Node) -> Result<Value, RuntimeError> {
         self.eval(node)?.ok_or(RuntimeError::RequireValue)
     }
@@ -331,7 +339,7 @@ impl Runtime {
                     |t| matches!(t,Node::VarDeclare { attributes,.. } if attributes.is_static()),
                 );
                 // warn!("here");
-                let class_body = self.run_function(&body)?;
+                let class_body = self.run(&body, ScopeKind::Block)?;
                 // class_body.run()?;
                 let path = ClassPath::new("".to_string(), class_name.clone());
 
@@ -462,7 +470,7 @@ impl Runtime {
             .classes
             .insert(class.name().to_string(), class);
 
-        let scope = self.run(&static_fields)?;
+        let scope = self.run(&static_fields, ScopeKind::ClassBody)?;
         self.get_current_scope_mut()
             .classes
             .get_mut(&name)
@@ -574,12 +582,12 @@ impl Runtime {
         Ok(None)
     }
 
-    pub fn run(&mut self, nodes: &[Node]) -> Result<Scope, RuntimeError> {
-        self.run_inner(nodes, ScopeKind::Block, false)
+    pub fn run(&mut self, nodes: &[Node], scope: ScopeKind) -> Result<Scope, RuntimeError> {
+        self.run_inner(nodes, scope, false)
     }
-    pub fn run_function(&mut self, nodes: &[Node]) -> Result<Scope, RuntimeError> {
-        self.run_inner(nodes, ScopeKind::Function, false)
-    }
+    // pub fn run_function(&mut self, nodes: &[Node]) -> Result<Scope, RuntimeError> {
+    //     self.run_inner(nodes, ScopeKind::Function, false)
+    // }
 
     pub fn run_inner(
         &mut self,

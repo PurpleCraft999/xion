@@ -1,6 +1,7 @@
 use crate::{
+    LexAndAstError,
     ast::{
-        AstBuilder, AstType, FunctionHeader,
+        AstBuilder, AstError, AstType, FunctionHeader,
         MathSign::Multiply,
         Node::{self, StringLiteral, *},
         VariableAttributes,
@@ -13,15 +14,24 @@ use crate::{
 const TRUE: Token = Token::BoolLiteral(true);
 const FALSE: Token = Token::BoolLiteral(false);
 
-fn ast(vec: Vec<Token>) -> Vec<Node> {
+fn parse_fail(code: &str) -> Result<Vec<Node>, LexAndAstError> {
     crate::test_log::init_logger();
-    AstBuilder::new(vec).build().expect("valid ast").nodes
+    let mut a = ast_fail(Lexer::new(code).lex().map_err(LexAndAstError::Lex)?)
+        .map_err(LexAndAstError::Ast)?;
+    a.retain(|n| !matches!(n, Node::NewLine));
+    Ok(a)
+}
+
+fn ast_fail(vec: Vec<Token>) -> Result<Vec<Node>, AstError> {
+    crate::test_log::init_logger();
+    Ok(AstBuilder::new(vec).build()?.nodes)
+}
+
+fn ast(vec: Vec<Token>) -> Vec<Node> {
+    ast_fail(vec).expect("valid ast")
 }
 fn parse(code: &str) -> Vec<Node> {
-    crate::test_log::init_logger();
-    let mut a = ast(Lexer::new(code).lex().unwrap());
-    a.retain(|n| !matches!(n, Node::NewLine));
-    a
+    parse_fail(code).expect("valid code")
 }
 
 #[allow(non_snake_case)]
@@ -634,4 +644,22 @@ fn ignore_newline() {
         }],
         ast
     )
+}
+#[test]
+fn parse_this_normal() {
+    let ast = parse("this;");
+    assert_eq!(vec![VarRef("this".to_string())], ast)
+}
+#[test]
+fn parse_this_as_var_name() {
+    let ast = parse_fail("let this = 4;").unwrap_err();
+    assert_eq!(
+        LexAndAstError::Ast(AstError::UnexpectedToken {
+            expected: "Name".to_string(),
+            found: This,
+            line: 1,
+            char: 7
+        }),
+        ast
+    );
 }

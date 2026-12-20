@@ -210,6 +210,16 @@ impl<'scope> ScopeManager {
         // warn!("var {var_name} is {s:?}");
         s
     }
+    pub fn take_var(&mut self, var_name: &str) -> Result<Variable, RuntimeError> {
+        self.traverse_scopes_mut(
+            |s| {
+                s.variables
+                    .remove(var_name)
+                    .or(s.static_variables.remove(var_name))
+            },
+            format!("cannot remove variable {var_name}"),
+        )
+    }
     pub fn get_group(&'scope self, id: &GroupId) -> Result<&'scope Group, RuntimeError> {
         self.traverse_scopes(|scope| scope.groups.get(id), format!("group id {id:?}"))
     }

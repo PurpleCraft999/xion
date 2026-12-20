@@ -7,7 +7,7 @@ use crate::{
 
 use super::*;
 
-fn run(nodes: Vec<Node>) -> (RuntimeReturn, Runtime) {
+fn run_inner(nodes: Vec<Node>) -> (RuntimeReturn, Runtime) {
     crate::test_log::init_logger();
     let mut run = Runtime::main().unwrap();
     let err = run.run_inner(&nodes, ScopeKind::Block, true);
@@ -17,17 +17,17 @@ fn run(nodes: Vec<Node>) -> (RuntimeReturn, Runtime) {
 use crate::lex_and_build_ast;
 macro_rules! run {
     (nodes:$nodes:expr) => {
-        run($nodes).0
+        run_inner($nodes).0
     };
     (nodes:$nodes:expr ; Runtime) => {
-        run($nodes).1
+        run_inner($nodes).1
     };
     ($p:tt) => {
-        run(lex_and_build_ast($p).unwrap().nodes).0
+        run_inner(lex_and_build_ast($p).unwrap().nodes).0
     };
 
     ($p:tt;Runtime) => {
-        run(lex_and_build_ast($p).unwrap().nodes).1
+        run_inner(lex_and_build_ast($p).unwrap().nodes).1
     };
 }
 
@@ -770,6 +770,13 @@ fn not_op_false() {
 fn not_equal_does_equal() {
     let run = run!("return 1 != 1;");
     assert_eq!(Ok(Some(Value::Bool(false))), run)
+}
+#[test]
+fn this_var_access() {
+    let run = run!(
+        "class Counter{let i = 0;fn up(i:int) -> void{this.i = this.i+i;}}let counter = Counter();counter.up(1);counter.up(1);return counter.i;"
+    );
+    assert_eq!(Ok(Some(Value::Int(2))), run);
 }
 
 #[test]

@@ -152,11 +152,10 @@ impl AstBuilder {
         E: Into<Option<Token>>,
         Option<&'expr Token>: From<&'expr E>,
     {
-        let node: Result<Node, AstError> = match token {
+        let node: Node = match token {
             NumberLiteral(_) | Name(_) | StringLiteral(_) | LeftParen | Minus | BoolLiteral(_)
-            | Null | LessThan | LessThanEqual | GreaterThan | GreaterThanEqual | And | Or | Not => {
-                pratt_parser::parse_expression(self, 0, token, end_token.into())
-            }
+            | Null | LessThan | LessThanEqual | GreaterThan | GreaterThanEqual | And | Or | Not
+            | This => pratt_parser::parse_expression(self, 0, token, end_token.into()),
             Return => self.parse_return(),
             Import => self.parse_import(),
             If => self.parse_if_statement(),
@@ -181,16 +180,16 @@ impl AstBuilder {
                     self.current_char,
                 ))
             }
-        };
+        }?;
 
         let end_token: Option<&Token> = end_token.into();
         let end = if let Some(end_token) = end_token
             && self.peek() == Some(end_token)
         {
             self.next()?;
-            node
+            Ok(node)
         } else if end_token.is_none() {
-            node
+            Ok(node)
         } else {
             let end = if let Some(end) = end_token {
                 format!("{end:?}").to_lowercase()
@@ -481,7 +480,7 @@ impl AstBuilder {
         })
     }
 }
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub enum AstError {
     InvalidExprEnd {
         line: u32,
@@ -519,7 +518,7 @@ pub struct AstType {
     pub nullable: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub enum SyntaxError {
     // NoName,
     InvalidFloat,
@@ -706,6 +705,7 @@ mod pratt_parser {
     ) -> Result<Node, AstError> {
         let mut lhs = match start {
             Token::Name(it) => lexer.parse_name(it)?,
+            Token::This => lexer.parse_name("this".to_string())?,
             Token::LeftParen => {
                 let next = lexer.next()?;
                 let lhs = parse_expression(lexer, 0, next, end_token);
@@ -794,7 +794,7 @@ mod pratt_parser {
             t => {
                 error!("bad token: {:?}", t);
                 return Err(AstError::unexpeced_token(
-                    "Name,null,Number,bool,String,-,(",
+                    "Name,null,Number,bool,String,-,(,this",
                     t,
                     lexer.line,
                     lexer.current_char,

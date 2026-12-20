@@ -106,3 +106,9 @@ fn parse_escape_codes() {
     let lexed = lex(r#""\n""#);
     assert_eq!(vec![StringLiteral("\n".to_string())], lexed);
 }
+
+#[test]
+fn this_key_word() {
+    let lexed = lex("this");
+    assert_eq!(vec![This], lexed);
+}

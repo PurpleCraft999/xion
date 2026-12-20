@@ -66,6 +66,7 @@ impl RuntimeClass {
         args: Vec<Value>,
         runtime: &mut Runtime,
     ) -> RuntimeReturn {
+        //call normal because static methods dont have a this var
         self.static_methods
             .get(name)
             .ok_or(RuntimeError::DoesNotExist(format!(
@@ -187,37 +188,23 @@ pub struct RuntimeClassInstance {
 }
 
 impl RuntimeClassInstance {
-    fn invoke_method_inner(
-        f: impl FnOnce(&mut Runtime) -> Option<Function>,
-        name: &str,
-        args: Vec<Value>,
-        runtime: &mut Runtime,
-    ) -> RuntimeReturn {
-        let Some(method) = f(runtime) else {
-            return Err(RuntimeError::DoesNotExist(name.to_owned()));
-        };
-        method.call(args, runtime)
-    }
-
     pub fn invoke_method(
         &mut self,
         name: &str,
         args: Vec<Value>,
         runtime: &mut Runtime,
     ) -> RuntimeReturn {
-        Self::invoke_method_inner(
-            |run| {
-                run.get_scope_manager_mut()
-                    .get_class_with_name(&self.class.0)
-                    .ok()?
-                    .methods
-                    .get(name)
-                    .cloned()
-            },
-            name,
-            args,
-            runtime,
-        )
+        let Some(method) = runtime
+            .get_scope_manager_mut()
+            .get_class_with_name(&self.class.0)?
+            .methods
+            .get(name)
+            .cloned()
+        else {
+            return Err(RuntimeError::DoesNotExist(name.to_owned()));
+        };
+
+        method.call_method(args, runtime, self)
     }
     pub fn get_field(&self, name: &str) -> Option<&Variable> {
         self.fields.get(name)

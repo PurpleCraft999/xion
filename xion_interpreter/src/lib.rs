@@ -33,13 +33,13 @@ pub fn lex_and_build_ast(code: &str) -> Result<Ast, LexAndAstError> {
     }
 
     let lexer = lexer::Lexer::new(code);
-    let lexed = lexer.lex().map_err(LexAndAstError::Parse)?;
+    let lexed = lexer.lex().map_err(LexAndAstError::Lex)?;
     log::debug!("lexed: {:?}", lexed);
     let ast = ast::AstBuilder::new(lexed);
     ast.build().map_err(LexAndAstError::Ast)
 }
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub enum LexAndAstError {
-    Parse(lexer::LexerError),
+    Lex(lexer::LexerError),
     Ast(ast::AstError),
 }

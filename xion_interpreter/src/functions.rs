@@ -3,6 +3,7 @@ use std::rc::Rc;
 use crate::{
     Value,
     ast::{Node, VariableAttributes},
+    class::RuntimeClassInstance,
     runtime::{Api, Runtime, RuntimeError, RuntimeType},
     scope::ScopeKind,
     variable::Variable,
@@ -14,11 +15,27 @@ pub enum Function {
     Native(Rc<dyn NativeFunction>),
 }
 impl Function {
-    pub fn call(&self, args: Vec<Value>, runtime: &mut Runtime) -> crate::runtime::RuntimeReturn {
+    fn call_inner(
+        &self,
+        args: Vec<Value>,
+        runtime: &mut Runtime,
+        reciver: Option<&mut RuntimeClassInstance>,
+    ) -> crate::runtime::RuntimeReturn {
         match self {
-            Self::NonNative(f) => f.call(args, runtime),
+            Self::NonNative(f) => f.call(args, runtime, reciver),
             Self::Native(f) => f.call(args, runtime.api_mut()),
         }
+    }
+    pub fn call(&self, args: Vec<Value>, runtime: &mut Runtime) -> crate::runtime::RuntimeReturn {
+        self.call_inner(args, runtime, None)
+    }
+    pub fn call_method(
+        &self,
+        args: Vec<Value>,
+        runtime: &mut Runtime,
+        reciver: &mut RuntimeClassInstance,
+    ) -> crate::runtime::RuntimeReturn {
+        self.call_inner(args, runtime, Some(reciver))
     }
     pub fn has_header(&self, header: &FunctionHeader) -> bool {
         //toDo
@@ -72,7 +89,12 @@ impl NonNativeFunction {
         &self.header.name
     }
 
-    fn call(&self, args: Vec<Value>, runtime: &mut Runtime) -> crate::runtime::RuntimeReturn {
+    fn call(
+        &self,
+        args: Vec<Value>,
+        runtime: &mut Runtime,
+        reciver: Option<&mut RuntimeClassInstance>,
+    ) -> crate::runtime::RuntimeReturn {
         if args.len() > self.header.parameters.len() {
             return Err(RuntimeError::FnCallArgLengthMixMatch {
                 function_name: self.name().to_string(),
@@ -84,8 +106,21 @@ impl NonNativeFunction {
         runtime
             .get_scope_manager_mut()
             .push_scope(ScopeKind::Function);
-        // warn!("start:{:?}",runtime.get_current_scope());
-        // runtime.get_scope_manager_mut().push_scope(ScopeKind::Block);
+        if let Some(ref this) = reciver {
+            let id = this.class().clone();
+            //safe because this is a keyword
+            runtime.get_scope_manager_mut().add_var(
+                "this".to_string(),
+                Variable::new_unchecked(
+                    Value::Object((*this).clone()),
+                    RuntimeType {
+                        ty: crate::variable::VariableType::Object(id),
+                        nullable: false,
+                    },
+                    VariableAttributes::default(),
+                ),
+            )?;
+        }
         for (i, (name, ty)) in self.header.parameters.iter().enumerate() {
             let name = name.to_owned();
             let nullable = ty.nullable;
@@ -112,8 +147,20 @@ impl NonNativeFunction {
                 .add_var(name, var)
                 .expect("this is safe because these are the first vars made");
         }
-        let _scope = runtime.run(&self.body, ScopeKind::Block)?;
-        // warn!("end:{:?}",runtime.get_current_scope());
+        let scope = runtime.run(&self.body, ScopeKind::Block)?;
+        if let Some(this) = reciver {
+            let var = runtime.get_scope_manager_mut().take_var("this")?;
+            match var.to_value() {
+                Value::Object(r) => *this = r,
+                v => {
+                    return Err(RuntimeError::Other(format!(
+                        "value of varible this was somehow change to type {v} in method {} in class {}",
+                        self.header.name,
+                        this.class()
+                    )));
+                }
+            }
+        }
 
         runtime.get_scope_manager_mut().pop_scope();
         // runtime.get_scope_manager_mut().pop_scope();
@@ -122,7 +169,7 @@ impl NonNativeFunction {
         let log_target = &("function call: ".to_string() + &self.header.name);
         // let ret_value = runtime.run(&[]).map(|v| v.as_value())?;
         //toDO fix
-        match (&self.header.ret_type, _scope.return_value) {
+        match (&self.header.ret_type, scope.return_value) {
             (None, None) => Ok(None),
             (None, Some(FunctionReturn::NoReturnValue)) => Ok(None),
             (None, Some(FunctionReturn::Value(_))) => {

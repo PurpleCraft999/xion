@@ -109,10 +109,6 @@ impl Runtime {
                 name: func_name,
                 arguments,
             } => {
-                // if self.get_current_scope().name==func_name{
-
-                // }
-
                 //class constructor
                 if let Ok(class) = self.get_scope_manager().get_class_with_name(&*func_name) {
                     Ok(Some(Value::Object(instantiate(
@@ -126,11 +122,6 @@ impl Runtime {
                         .get_scope_manager_mut()
                         .get_function(&func_name)?
                         .clone();
-                    // .with_function(&func_name, |func| func.clone())
-                    // .ok_or(DoesNotExist(format!(
-                    //     "cannot call function \"{}\"",
-                    //     func_name
-                    // )))?;
 
                     //evaluates any variable names and the like
 
@@ -176,7 +167,6 @@ impl Runtime {
                     .clone();
                 // warn!("this value is {value}");
                 let res = value.invoke_method(&method_name, args, self);
-                println!("method result is {res:?}");
                 // we just took the value from here so its safe to assign it here again
                 // cant asign to static variables
                 if !self

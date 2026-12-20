@@ -111,7 +111,7 @@ impl<'a> Lexer<'a> {
         Ok(self.tokens)
     }
 }
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub enum LexerError {
     ///actual size of the string
     ///u32::MAX is the max size
@@ -185,6 +185,7 @@ pub enum Token {
     Not,
     Pipe,
     Ampersand,
+    This,
 }
 
 impl Token {
@@ -202,6 +203,7 @@ impl Token {
             "null" => Null,
             "group" => Group,
             "extend" => Extend,
+            "this" => This,
             number if let Ok(num) = number.parse::<i64>() => NumberLiteral(num),
             name if is_name(name) => Name(name.to_string()),
 
@@ -269,7 +271,7 @@ impl Token {
             Fn | If | IsEqual | NotEqual | ThinArrow | LessThanEqual | GreaterThanEqual | And
             | Or => 2,
             Let => 3,
-            BoolLiteral(true) | Null => 4,
+            BoolLiteral(true) | Null | This => 4,
             BoolLiteral(false) | Class | Group => 5,
             Static | Return | Import | Extend => 6,
             //len checked already for all three of these

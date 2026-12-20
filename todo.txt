@@ -9,14 +9,11 @@ docs
 conversion functions for types
 lines and chars for runtime errors
 methods for non objects
-static methods
 mutable value in valuetype
 work on arrays
 Make toml for imports instead
 figure out how to resolve import name conficts
 
-
-remove panics for new things
 extend group, bool op, comp op, not ast tests
 
 

@@ -491,6 +491,7 @@ impl Runtime {
             ret_type,
             parameters,
             name,
+            static_func:_
         } = header;
         let ret_type = match ret_type.ty.as_deref() {
             None => Some(RuntimeType {

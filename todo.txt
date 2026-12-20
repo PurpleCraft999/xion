@@ -8,11 +8,10 @@ for loops
 docs
 conversion functions for types
 lines and chars for runtime errors
-comparison and not
 methods for non objects
 static methods
 mutable value in valuetype
-
+work on arrays
 Make toml for imports instead
 figure out how to resolve import name conficts
 

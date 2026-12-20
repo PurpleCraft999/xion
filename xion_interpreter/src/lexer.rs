@@ -1,6 +1,6 @@
 use std::{iter::Peekable, str::Chars};
 
-use log::{error, warn};
+use log::{debug, error, warn};
 
 use crate::lexer::Token::*;
 
@@ -107,7 +107,7 @@ impl<'a> Lexer<'a> {
             return Err(LexerError::UnreconizedToken(current_str));
         }
         self.add_token(Token::EOF);
-
+        debug!(target:"lexer","lexed {:?}",self.tokens);
         Ok(self.tokens)
     }
 }

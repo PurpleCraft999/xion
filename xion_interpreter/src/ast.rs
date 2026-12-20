@@ -90,11 +90,13 @@ impl AstBuilder {
 
         AstType { ty: name, nullable }
     }
-    fn parse_var_declare(&mut self) -> Result<Node, AstError> {
+    fn parse_var_declare(&mut self, is_static_base: bool) -> Result<Node, AstError> {
         self.consume_if(|t| t == &Let);
 
-        let mut attrs: VariableAttributes = VariableAttributes::default();
-        if self.consume_if(|t| t == &Static) {
+        let mut attrs: VariableAttributes = VariableAttributes {
+            is_static: is_static_base,
+        };
+        if !attrs.is_static() && self.consume_if(|t| t == &Static) {
             attrs.is_static = true;
         }
 
@@ -116,7 +118,7 @@ impl AstBuilder {
                 self.current_char,
             ));
         }
-        let value = self.parse_next_expr(&SemiColon)?;
+        let value = self.parse_next_expr(&None)?;
 
         Ok(Node::VarDeclare {
             attributes: attrs,
@@ -149,15 +151,16 @@ impl AstBuilder {
     {
         let node: Result<Node, AstError> = match token {
             NumberLiteral(_) | Name(_) | StringLiteral(_) | LeftParen | Minus | BoolLiteral(_)
-            | Null | LessThan | LessThanEqual | GreaterThan | GreaterThanEqual | And | Or | Not=> {
+            | Null | LessThan | LessThanEqual | GreaterThan | GreaterThanEqual | And | Or | Not => {
                 pratt_parser::parse_expression(self, 0, token, end_token.into())
             }
             Return => self.parse_return(),
             Import => self.parse_import(),
             If => self.parse_if_statement(),
             LeftBracket => self.parse_array(),
-            Let => self.parse_var_declare(),
+            Let => self.parse_var_declare(false),
             Fn => self.parse_function(),
+            Static => self.parse_static(),
             //newline increase line counter and reset char counter
             NewLine => {
                 self.current_char = 0;
@@ -166,8 +169,7 @@ impl AstBuilder {
             }
             LeftBrace | RightBrace | RightParen | SemiColon | Comma | Colon | WhiteSpace
             | Equals | EOF | Class | Plus | Asterisk | RightBracket | Division | Dot | IsEqual
-            | NotEqual | Static | QuestionMark | ThinArrow | At | Group | Extend | Pipe
-            | Ampersand => {
+            | NotEqual | QuestionMark | ThinArrow | At | Group | Extend | Pipe | Ampersand => {
                 error!("unexpected token while parsing expresion: {:?}", token);
                 Err(AstError::unexpeced_token(
                     "Number,name,string,bool,return,import,if,let,fn,-,[,(,",
@@ -267,6 +269,17 @@ impl AstBuilder {
             body,
         })
     }
+    fn parse_static(&mut self) -> Result<Node, AstError> {
+        // if self.peek()!=Some(&Static){
+        //     return Err(AstError::unexpeced_token("static", self.next()?, self.line, self.current_char) )
+        // }
+
+        if self.peek() != Some(&Fn) {
+            self.parse_var_declare(true)
+        } else {
+            self.parse_function()
+        }
+    }
     fn parse_array(&mut self) -> Result<Node, AstError> {
         Ok(Node::ArrayLiteral(self.parse_sequence_of_exprs(
             LeftBracket,
@@ -279,6 +292,7 @@ impl AstBuilder {
         Ok(Node::Import(name))
     }
     fn parse_function_header(&mut self) -> Result<FunctionHeader, AstError> {
+        let is_static = self.consume_if(|t|t==&Static);
         self.consume_if(|t| t == &Fn);
         let name = self.next_if_name()?;
         if !self.consume_if(|t| t == &LeftParen) {
@@ -323,6 +337,7 @@ impl AstBuilder {
             name,
             parameters: params,
             ret_type,
+            static_func:is_static
         })
     }
 
@@ -437,7 +452,7 @@ impl AstBuilder {
             let node = match token {
                 Class => self.parse_class(),
 
-                Let => self.parse_var_declare(),
+                // Let => self.parse_var_declare(false),
 
                 Fn => self.parse_function(),
                 Group => self.parse_group(),
@@ -642,6 +657,7 @@ pub struct FunctionHeader {
     ///name type
     pub parameters: Vec<(String, AstType)>,
     pub ret_type: AstType,
+    pub static_func:bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -703,7 +719,7 @@ mod pratt_parser {
                 }
                 lhs?
             }
-            Token::Not=>{
+            Token::Not => {
                 let next = lexer.next()?;
                 Node::Not(Box::new(parse_expression(lexer, 0, next, end_token)?))
             }

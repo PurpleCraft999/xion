@@ -17,6 +17,7 @@ fn ast(vec: Vec<Token>) -> Vec<Node> {
     AstBuilder::new(vec).build().expect("valid ast").nodes
 }
 fn parse(code: &str) -> Vec<Node> {
+    crate::test_log::init_logger();
     let mut a =ast(Lexer::new(code).lex().unwrap());
     a.retain(|n|!matches!(n,Node::NewLine));
     a
@@ -152,10 +153,12 @@ fn fn_declaration() {
                         }
                     )
                 ],
+                
                 ret_type: AstType {
                     ty: None,
                     nullable: false
                 },
+                static_func:false
             },
             body: vec![Node::Return(Some(Box::new(Node::NumberLiteral(42))))],
         }],
@@ -552,10 +555,16 @@ fn null(){
 #[test]
 fn function_header() {
     let ast = parse("fn hey(one:Any?)");
-    assert_eq!(vec![Node::FunctionHeader(FunctionHeader { name: "hey".to_string(), parameters: vec![("one".to_string(),AstType{ty:Some("Any".to_string()),nullable:true})], ret_type: AstType::default() })],ast)
+    assert_eq!(vec![Node::FunctionHeader(FunctionHeader {static_func:false, name: "hey".to_string(), parameters: vec![("one".to_string(),AstType{ty:Some("Any".to_string()),nullable:true})], ret_type: AstType::default() })],ast)
 }
 #[test]
 fn group(){
     let ast = parse("group hey {int;fn hey()->String;}");
-    assert_eq!(vec![Node::CreateGroup { name: "hey".to_string(), body: vec![Node::VarRef("int".to_string()),Node::FunctionHeader(FunctionHeader { name: "hey".to_string(), parameters: vec![], ret_type: AstType { ty: Some("String".to_string()), nullable: false } })] }],ast);
+    assert_eq!(vec![Node::CreateGroup { name: "hey".to_string(), body: vec![Node::VarRef("int".to_string()),Node::FunctionHeader(FunctionHeader {static_func:false, name: "hey".to_string(), parameters: vec![], ret_type: AstType { ty: Some("String".to_string()), nullable: false } })] }],ast);
+}
+
+#[test]
+fn static_var(){
+    let ast = parse("static a = 1;");
+    assert_eq!(vec![Node::VarDeclare { attributes: VariableAttributes::attr_static(), name: "a".to_string(), var_type: AstType::default(), value: Box::new(Node::NumberLiteral(1)) }],ast);
 }

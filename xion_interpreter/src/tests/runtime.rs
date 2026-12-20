@@ -166,6 +166,7 @@ fn test_array_literal_evaluation() {
 fn test_function_declare() {
     let nodes = vec![Node::FnDeclare {
         header: crate::ast::FunctionHeader {
+            static_func:false,
             name: "my_func".to_string(),
             parameters: vec![(
                 "a".to_string(),

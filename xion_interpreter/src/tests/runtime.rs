@@ -792,7 +792,11 @@ fn static_function() {
     assert_eq!(Ok(Some(Value::Int(44))), run);
 }
 #[test]
-fn function_access_global_item() {}
+fn function_access_global_item() {
+    let run = run!("fn h()->void{print(2);} h();";Runtime);
+    //0x32 is 2 in hex
+    assert!(run.api().out.contains(&0x32))
+}
 
 ///ai
 #[test]

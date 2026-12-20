@@ -178,7 +178,7 @@ impl Runtime {
                 let res = value.invoke_method(&method_name, args, self);
                 println!("method result is {res:?}");
                 // we just took the value from here so its safe to assign it here again
-                // warn!("method called");
+                // cant asign to static variables
                 if !self
                     .get_scope_manager()
                     .get_var(&var_name)?
